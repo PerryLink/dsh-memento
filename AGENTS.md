@@ -2,7 +2,7 @@
 
 `dsh-memento` 是 DeepSeek Harness 的能力接缝插件：为 DSH 补上有界、分层、带审批门、可审计的跨会话记忆。别的记忆插件卖仓库，本插件卖 `ctx.memory` 服务、写入审批门与会话日志可重建的审计。DSH 哲学是 **everything is a plugin**——本仓库只做插件，不碰引擎。改代码前先读 `README.md`（对外契约）、`ARCHITECTURE.md`（设计决策）与 `test/`（现有行为）。
 
-## 仓库布局：发布面 / 本地工程面
+## Layout：发布面 / 本地工程面
 
 根目录只放发布到 GitHub / npm 的文件；本地工程文件一律收进 `dev/`（gitignore，永不提交）。
 
@@ -45,7 +45,7 @@ dev/                 ❌ 本地工程面：冒烟脚本、夹具、演示——�
 - **行为变更需同步五语 README**：以 README.md（英文）为源，中/西/葡/印地四语同 commit 更新；顶部互链行与 Topics 行保持五语一致。
 - **永不提交**：`dev/`、`node_modules/`、真实用户记忆库（含敏感内容）、任何凭据/密钥。
 
-## 命令
+## Commands
 
 ```sh
 npm install             # 安装 peer 依赖（@deepseek-ai/dsh-tools、schemastery 等）
@@ -104,6 +104,14 @@ npm run test:conformance  # 协议一致性套件（黄金参考；第三方 Pro
 - `lib/` 保持零 DSH 依赖：任何 DSH 依赖只允许出现在 `index.mjs`；`lib/` 只依赖 node: 内置模块。
 - 测试描述行为而非背书正确性；fixtures 用合成数据，永不掺真实用户记忆。
 - 复用他人代码处标注 license 与出处（THIRD_PARTY_NOTICES.md + 文件头注释）。
+
+## Gate
+
+提交前必过聚合门 `npm run check`（lint / typecheck / test / 覆盖率 / README / 自包含 / 产物 / 锁文件）；CI 在 `.github/workflows/ci.yml` 跑同一组命令。
+
+## Release
+
+打 `v<x.y.z>` 标签触发 `.github/workflows/release.yml`：先跑门禁，再 npm publish（provenance）；版本历史记在 `CHANGELOG.md`。
 
 ## 编辑本文件
 
