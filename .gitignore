@@ -5,3 +5,4 @@ dev/
 *.db-wal
 *.db-shm
 dev-*.txt
+.tmp/
