@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dsh-memento-hero-en-dark.webp">
-  <img src="docs/assets/dsh-memento-hero-en-light.webp" width="100%" alt="dsh-memento: costura de memoria entre sesiones — las escrituras pasan por la puerta de aprobación y llegan a un SQLite local; cada pista y cada capa tienen un presupuesto estricto de caracteres (user 2000 / agent 4000); la sesión siguiente inyecta una instantánea congelada en systemPrompt y la auditoría la forman el par de aprobación, la tabla de auditoría y la fila de la instantánea">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-en-light.webp" width="100%" alt="dsh-memento: costura de memoria entre sesiones — las escrituras pasan por la puerta de aprobación y llegan a un SQLite local; cada pista y cada capa tienen un presupuesto estricto de caracteres (user 2000 / agent 4000); la sesión siguiente inyecta una instantánea congelada en systemPrompt y la auditoría la forman el par de aprobación, la tabla de auditoría y la fila de la instantánea">
 </picture>
 
 # dsh-memento
@@ -43,11 +43,11 @@ Escribe algo que merezca recordarse y estará esperando al modelo al inicio de l
 **Véase también.** `dsh-mnemon` es un framework con proveedores alojados mem0/Honcho, fijado a la línea 0.2.1; `@openviking/dsh-memory-plugin` es un ejemplo de Volcengine sin `dsh` engine declarado; `dsh-plugin-memory` es el más cercano en especie y no tiene procedencia. `dsh-memento` es la costura SQLite local con puerta de aprobación y auditoría, no un reemplazo directo de los proveedores alojados.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dsh-memento-flow-v5-dark.svg">
-  <img src="docs/assets/dsh-memento-flow-v5-light.svg" width="100%" alt="Estructura de dsh-memento (un bucle entre dos sesiones): en la sesión S1 la herramienta memory, el comando /memory y el seed de adaptadores hacen la comprobación de presupuesto y la coincidencia única de subcadena, y luego pasan la puerta de aprobación interna (writePolicy ask/auto/off, approval/asked + approval/decided, con el texto completo como carga) antes de llegar a memory.db (entries / audit / proposals / meta, WAL, 0600); la auditoría es el par de aprobación, la tabla de auditoría del plugin y la fila de la instantánea; el primer assemble de la sesión siguiente lee el almacén de forma síncrona y congela una instantánea en el segmento systemPrompt (orden -50); la recuperación es subcadena sin distinguir mayúsculas, con vector opcional; la entrada MCP es de solo lectura">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-dark.svg">
+  <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-light.svg" width="100%" alt="Estructura de dsh-memento (un bucle entre dos sesiones): en la sesión S1 la herramienta memory, el comando /memory y el seed de adaptadores hacen la comprobación de presupuesto y la coincidencia única de subcadena, y luego pasan la puerta de aprobación interna (writePolicy ask/auto/off, approval/asked + approval/decided, con el texto completo como carga) antes de llegar a memory.db (entries / audit / proposals / meta, WAL, 0600); la auditoría es el par de aprobación, la tabla de auditoría del plugin y la fila de la instantánea; el primer assemble de la sesión siguiente lee el almacén de forma síncrona y congela una instantánea en el segmento systemPrompt (orden -50); la recuperación es subcadena sin distinguir mayúsculas, con vector opcional; la entrada MCP es de solo lectura">
 </picture>
 
-![dsh-memento: ejecución real de terminal](docs/assets/dsh-memento-demo.gif)
+![dsh-memento: ejecución real de terminal](https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-demo.gif)
 
 *Repetición animada de una ejecución real registrada en este repositorio.*
 

@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dsh-memento-hero-zh-dark.webp">
-  <img src="docs/assets/dsh-memento-hero-zh-light.webp" width="100%" alt="dsh-memento：跨会话记忆接缝——写入经审批门落进本地 SQLite，两轨两层各有硬字符预算（user 2000 / agent 4000），下次会话把冻结快照注入 systemPrompt，审计由审批对、审计表与快照行组成">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-zh-dark.webp">
+  <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-zh-light.webp" width="100%" alt="dsh-memento：跨会话记忆接缝——写入经审批门落进本地 SQLite，两轨两层各有硬字符预算（user 2000 / agent 4000），下次会话把冻结快照注入 systemPrompt，审计由审批对、审计表与快照行组成">
 </picture>
 
 # dsh-memento
@@ -40,7 +40,7 @@ dsh plugin --profile <name> add dsh-memento
 
 ## 它是什么
 
-![dsh-memento 真实终端运行](docs/assets/dsh-memento-demo.gif)
+![dsh-memento 真实终端运行](https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-demo.gif)
 
 *本仓库一次真实运行的动图回放。*
 
@@ -49,8 +49,8 @@ dsh plugin --profile <name> add dsh-memento
 **参见同类。** `dsh-mnemon` 是带 mem0/Honcho 托管 provider 的 framework，锁在 0.2.1 线；`@openviking/dsh-memory-plugin` 是 Volcengine 示例，未声明 dsh engine；`dsh-plugin-memory` 是最接近的同类，无 provenance。`dsh-memento` 是本地 SQLite + 审批门 + 审计链，不是托管 provider 的 drop-in。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dsh-memento-flow-v5-dark.svg">
-  <img src="docs/assets/dsh-memento-flow-v5-light.svg" width="100%" alt="dsh-memento 结构图（会话间的回环）：会话 S1 的 memory 工具、/memory 命令与适配器 seed 先做预算预检与唯一子串定位，再经服务内部的审批门（writePolicy ask/auto/off，approval/asked + approval/decided，载荷为将被改动的全文）写入 memory.db（entries / audit / proposals / meta，WAL、0600）；审计由审批对、插件审计表与快照行组成；下一次会话首次 assemble 同步读库，把冻结快照注入 systemPrompt 段（order -50）；检索走大小写不敏感子串，vector 可选；MCP 入口只读">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-dark.svg">
+  <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-light.svg" width="100%" alt="dsh-memento 结构图（会话间的回环）：会话 S1 的 memory 工具、/memory 命令与适配器 seed 先做预算预检与唯一子串定位，再经服务内部的审批门（writePolicy ask/auto/off，approval/asked + approval/decided，载荷为将被改动的全文）写入 memory.db（entries / audit / proposals / meta，WAL、0600）；审计由审批对、插件审计表与快照行组成；下一次会话首次 assemble 同步读库，把冻结快照注入 systemPrompt 段（order -50）；检索走大小写不敏感子串，vector 可选；MCP 入口只读">
 </picture>
 
 ## 三步上手
