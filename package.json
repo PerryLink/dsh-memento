@@ -135,29 +135,32 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.3",
+    "@deepseek-ai/cordis": "^4.0.3 || ~4.2.0-alpha.3",
     "@deepseek-ai/dsh-session": ">=0.1.2-rc.1 <0.2.0 || >=0.1.5-alpha.1 <0.2.0 || >=0.1.6-0 <0.2.0 || >=0.1.7-0 <0.2.0 || >=0.2.0-0 <0.3.0 || >=0.2.1-0 <0.3.0 || >=0.2.2-0 <0.3.0 || >=0.2.3-0 <0.3.0-0",
     "@deepseek-ai/dsh-settings": ">=0.1.2-rc.1 <0.2.0 || >=0.1.5-alpha.1 <0.2.0 || >=0.1.6-0 <0.2.0 || >=0.1.7-0 <0.2.0 || >=0.2.0-0 <0.3.0 || >=0.2.1-0 <0.3.0 || >=0.2.2-0 <0.3.0 || >=0.2.3-0 <0.3.0-0",
     "@deepseek-ai/dsh-tools": ">=0.1.2-rc.1 <0.2.0 || >=0.1.5-alpha.1 <0.2.0 || >=0.1.6-0 <0.2.0 || >=0.1.7-0 <0.2.0 || >=0.2.0-0 <0.3.0 || >=0.2.1-0 <0.3.0 || >=0.2.2-0 <0.3.0 || >=0.2.3-0 <0.3.0-0",
-    "@deepseek-ai/schemastery": "^3.18.3"
+    "@deepseek-ai/schemastery": "^3.18.3 || ~3.20.0-alpha.3"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.1.0",
-    "@deepseek-ai/cordis-plugin-include": "^1.1.0",
-    "@deepseek-ai/cordis-plugin-loader": "^1.1.0",
-    "@deepseek-ai/dsh-attachment": "0.2.2-rc.4",
-    "@deepseek-ai/dsh-brand": "0.2.2-rc.4",
-    "@deepseek-ai/dsh-error": "^0.2.2-rc.2",
+    "@deepseek-ai/cordis": "4.2.0-alpha.3",
+    "@deepseek-ai/cordis-plugin-include": "1.2.0-alpha.3",
+    "@deepseek-ai/cordis-plugin-loader": "1.2.0-alpha.3",
+    "@deepseek-ai/dsh-attachment": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-brand": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-error": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-scope": "^0.0.1-rc.1",
-    "@deepseek-ai/dsh-session": "0.2.2-rc.4",
-    "@deepseek-ai/dsh-session-projection": "0.2.2-rc.4",
-    "@deepseek-ai/dsh-settings": "0.2.2-rc.4",
-    "@deepseek-ai/dsh-system-prompt": "0.2.2-rc.4",
-    "@deepseek-ai/dsh-tool-executor-native": "0.2.2-rc.4",
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.4",
-    "@deepseek-ai/dsh-user-approval": "0.2.2-rc.4",
-    "@deepseek-ai/dsh-working-directory": "0.2.2-rc.4",
-    "@deepseek-ai/schemastery": "~3.19.0",
+    "@deepseek-ai/dsh-session": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-session-data": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-session-data-persisted": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-session-projection": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-session-store": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-settings": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-system-prompt": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-tool-registry-native": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-tools": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-user-approval": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-working-directory": "0.2.3-alpha.4",
+    "@deepseek-ai/schemastery": "3.20.0-alpha.3",
     "@types/node": "^26.2.0",
     "oxlint": "^0.18.1",
     "typescript": "^7.0.2"
@@ -191,7 +194,7 @@
   ],
   "engines": {
     "node": "^22.19.0 || >=24.9.0",
-    "dsh": ">=0.2.0-0 <0.4.0-0"
+    "dsh": ">=0.2.0-0 <0.4.0-0 || >=0.2.3-0 <0.3.0-0"
   },
   "publishConfig": {
     "access": "public"

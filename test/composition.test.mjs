@@ -19,10 +19,14 @@ const entry = join(repositoryRoot, 'index.mjs')
 /** One cordis.yml: real service rows, then the plugin row with config. */
 function configFor(pluginRow, dbPath, configLines = []) {
   return [
+    '- id: session',
+    "  name: '@deepseek-ai/dsh-session-store'",
+    '- id: session-data-persisted',
+    "  name: '@deepseek-ai/dsh-session-data-persisted'",
+    "- name: '@deepseek-ai/dsh-session-projection'",
     "- name: '@deepseek-ai/dsh-system-prompt'",
     "- name: '@deepseek-ai/dsh-tools'",
-    "- name: '@deepseek-ai/dsh-tool-executor-native'",
-    "- name: '@deepseek-ai/dsh-session-projection'",
+    "- name: '@deepseek-ai/dsh-tool-registry-native'",
     "- name: '@deepseek-ai/dsh-user-approval'",
     `- name: ${JSON.stringify(pluginRow)}`,
     '  config:',
@@ -82,14 +86,18 @@ test('Loader hot-reload: a volatile config edit stays in place, an ordinary one 
   const fixture = join(repositoryRoot, 'test', 'fixtures', 'mock-webserver.mjs')
   const configPath = join(temporaryRoot, 'reload.yml')
   writeFileSync(configPath, [
+    "- id: session",
+    "  name: '@deepseek-ai/dsh-session-store'",
+    "- id: session-data-persisted",
+    "  name: '@deepseek-ai/dsh-session-data-persisted'",
+    "- id: projections",
+    "  name: '@deepseek-ai/dsh-session-projection'",
     "- id: sysprompt",
     "  name: '@deepseek-ai/dsh-system-prompt'",
     "- id: tools",
     "  name: '@deepseek-ai/dsh-tools'",
-    "- id: executor",
-    "  name: '@deepseek-ai/dsh-tool-executor-native'",
-    "- id: projections",
-    "  name: '@deepseek-ai/dsh-session-projection'",
+    "- id: tool-registry",
+    "  name: '@deepseek-ai/dsh-tool-registry-native'",
     "- id: approval",
     "  name: '@deepseek-ai/dsh-user-approval'",
     "- id: mock-webserver",

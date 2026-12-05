@@ -19,6 +19,8 @@
 import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
+import { buildSessionHeader, checkSessionLog, SessionId } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 const CallId = (/** @type {string} */ id) => /** @type {import('@deepseek-ai/dsh-tools').ToolExecution['callId']} */ (id)
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -182,10 +184,19 @@ try {
   }
 
   // Real behavior: a read-only memory query through the real tools registry.
+  // R6 (0.2.3-alpha.4): build the Session over array-backed data and publish it
+  // through the store — prepare → enter/announce under the root fiber effect.
+  const sessionId = SessionId('dsh-memento-loader-runner')
+  const sessionData = new ArraySessionData(checkSessionLog(sessionId, buildSessionHeader(sessionId), undefined, undefined, 'snapshot'))
+  const session = ctx.sessions.prepare(sessionData, { mode: 'create' })
+  ctx.effect(function* () {
+    yield ctx.sessions.enter(session)
+    ctx.sessions.announce(session)
+  }, 'loader-runner: createLiveSession')
   const agent = /** @type {any} */ ({
-    id: 'agent-1',
+    id: session.id,
     options: { provider: 'deepseek', model: 'demo-model' },
-    session: { id: 's1', header: {} },
+    session,
     inbox: {},
     status: 'idle',
     ctx,
@@ -215,7 +226,7 @@ try {
 
   const summary = {
     memoryService: ctx.get('memory') !== undefined,
-    tools: ctx.tools.schemas().map((schema) => schema.name),
+    tools: ctx.tools.getAll().map((schema) => schema.name),
     language: expected,
     queryOk: value.ok === true,
   }

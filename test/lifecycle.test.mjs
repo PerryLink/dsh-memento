@@ -13,7 +13,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as plugin from '../index.mjs'
 
@@ -21,9 +23,12 @@ import * as plugin from '../index.mjs'
 async function mountHarness(config = {}) {
   const dbPath = join(mkdtempSync(join(tmpdir(), 'dsh-memento-lifecycle-')), 'memory.db')
   const ctx = new Context()
+  // 0.2.3-alpha.4: SystemPrompt injects sessionProjections; mount the registry first.
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   ctx.provide('approval', { request: async () => 'allowed-once', overrideOf: () => undefined, config: { policy: 'ask' } })
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   const pluginFiber = await ctx.plugin(plugin, { dbPath, ...config })
   return { ctx, pluginFiber }
 }
@@ -73,9 +78,11 @@ test('disposing the contributing fiber removes the memory seam and tools', async
 test('disposing the contributing fiber removes the panel routes and remount re-registers cleanly', async () => {
   const dbPath = join(mkdtempSync(join(tmpdir(), 'dsh-memento-lifecycle-')), 'memory.db')
   const ctx = new Context()
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   ctx.provide('approval', { request: async () => 'allowed-once', overrideOf: () => undefined, config: { policy: 'ask' } })
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolRegistry)
   // 与真实宿主一致：重复 exact 路由抛错；返回的 disposer 摘除路由。
   const routes = new Map()
   ctx.provide('webServer', {

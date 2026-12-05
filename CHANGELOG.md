@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Compatibility: declare DeepSeek Harness 0.2.3-alpha.4 support (>=0.2.3-0 <0.3.0-0 in engines.dsh and every @deepseek-ai/dsh-* peer range) and refresh README verification stamps.
+- **The test harness and scripts run on the 0.2.3-alpha.4 service graph.** devDependencies move to `0.2.3-alpha.4`, cordis `4.2.0-alpha.3`, and loader/include `1.2.0-alpha.3`; the real Loader composition mounts the `session-store` / `session-data-persisted` / `session-projection` rows, `@deepseek-ai/dsh-tool-registry-native` replaces the removed `dsh-tool-executor-native`, and the runner publishes a live Session through the R6 `ArraySessionData` → `sessions.prepare` → `enter`/`announce` sequence. `ctx.tools.schemas()` becomes `ctx.tools.getAll()`.
+
 ## [0.5.34] - 2026-11-22
 
 ### Changed
