@@ -203,6 +203,7 @@ function mount(opts = {}) {
     dbPath,
     budgets: opts.budgets ?? DEFAULT_BUDGETS,
     writePolicy: opts.writePolicy ?? 'auto',
+    writePolicies: opts.writePolicies ?? {},
     snapshotOrder: -50,
     maxEntriesPerQuery: 20,
     commandListLimit: 50,
@@ -253,7 +254,8 @@ test('命令：export --adapter=mem0 输出只读转换；未知适配器响亮�
 })
 
 test('命令：import --adapter 走审批门落库（文件路径与内联 JSON）；坏载荷响亮报错', async (t) => {
-  const mounted = mount()
+  // 适配器来源是外部内容：auto 下必须显式信任（source:<adapter>）才自动放行。
+  const mounted = mount({ writePolicies: { 'source:mem0': 'auto' } })
   t.after(() => teardown(mounted))
   const service = mounted.mock.services.get('memory')
   const invocation = { agent: makeAgent(makeSession({ id: 's-imp' })) }
@@ -275,7 +277,7 @@ test('命令：import --adapter 走审批门落库（文件路径与内联 JSON�
 })
 
 test('命令：import --adapter=hermes-memory-md 读 markdown 文件并逐条落库（审计可见）', async (t) => {
-  const mounted = mount()
+  const mounted = mount({ writePolicies: { 'source:hermes-memory-md': 'auto' } })
   t.after(() => teardown(mounted))
   const service = mounted.mock.services.get('memory')
   const invocation = { agent: makeAgent(makeSession({ id: 's-md' })) }

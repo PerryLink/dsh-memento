@@ -78,7 +78,25 @@ test('resolveWritePolicy：source 精确键 > track/scope 键 > 全局回退', (
   assert.equal(resolveWritePolicy(table, 'ask', 'user', 'workspace', undefined), 'off', 'track/scope 键命中')
   assert.equal(resolveWritePolicy(table, 'ask', 'user', 'user-global', undefined), 'ask', '未命中回退全局')
   assert.equal(resolveWritePolicy(table, 'ask', 'user', 'workspace', 'claude'), 'auto', 'source 键优先于 track/scope')
-  assert.equal(resolveWritePolicy({}, 'auto', 'user', 'workspace', undefined), 'auto', '空表纯回退（旧 Config 兼容）')
+})
+
+test('SEC-2：auto 只对可信来源自动放行，web/模型工具/未知来源回退 ask', () => {
+  // 可信来源（用户显式写入 / 协议默认）保持原 auto 行为。
+  assert.equal(resolveWritePolicy({}, 'auto', 'user', 'workspace', 'dsh-memento'), 'auto', '协议默认来源可信')
+  assert.equal(resolveWritePolicy({}, 'auto', 'user', 'workspace', 'command'), 'auto', '用户 /memory 命令可信')
+  assert.equal(resolveWritePolicy({}, 'auto', 'user', 'workspace', 'proposal'), 'auto', '用户批准提案可信')
+  // 模型工具与外部/网页来源不得因全局 auto 而跳过人类审批。
+  assert.equal(resolveWritePolicy({}, 'auto', 'user', 'workspace', 'memory-tool'), 'ask', '模型工具来源回退 ask')
+  assert.equal(resolveWritePolicy({}, 'auto', 'agent', 'workspace', 'web'), 'ask', 'web 来源回退 ask')
+  assert.equal(resolveWritePolicy({}, 'auto', 'agent', 'workspace', 'mixed'), 'ask', '混合批次来源回退 ask')
+  assert.equal(resolveWritePolicy({}, 'auto', 'user', 'workspace', undefined), 'ask', '未知来源失败封闭')
+  // track/scope 的 auto 同样受来源白名单约束。
+  assert.equal(resolveWritePolicy({ 'agent/workspace': 'auto' }, 'ask', 'agent', 'workspace', 'web'), 'ask', '轨层 auto 不放大 web 来源')
+  assert.equal(resolveWritePolicy({ 'agent/workspace': 'auto' }, 'ask', 'agent', 'workspace', 'command'), 'auto', '轨层 auto 对可信来源生效')
+  // 显式 source 键是逐来源信任声明：auto 生效，ask/off 也优先。
+  assert.equal(resolveWritePolicy({ 'source:web': 'auto' }, 'ask', 'agent', 'workspace', 'web'), 'auto', '显式白名单信任 web')
+  assert.equal(resolveWritePolicy({ 'source:memory-tool': 'auto' }, 'ask', 'user', 'workspace', 'memory-tool'), 'auto', '显式白名单恢复模型工具自动写')
+  assert.equal(resolveWritePolicy({ 'source:command': 'off' }, 'auto', 'user', 'workspace', 'command'), 'off', '显式 source 键优先于可信默认')
 })
 
 test('validateWritePolicies：合法键值通过，非法键/值加载期响亮', () => {

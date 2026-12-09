@@ -112,6 +112,8 @@ Every PerryLink plugin is listed in the built-in DSH Desktop market: **Market �
 `dsh-memento` enforces the approval gate **inside the service**, leaves the evidence **in the session log**, and treats a full store as an error rather than an invitation to scribble:
 
 - **The approval gate cannot be bypassed.** Every write path (`add` / `replace` / `remove` / `seed`) is forced through the approval waterfall inside the service, not in the tool layer. `writePolicy: ask | auto | off` is model-invisible configuration; `replace` / `remove` / `consolidate` carry the full text of the entries they change in the approval payload, and a denied write still lands a `*-denied` audit row.
+- **Memory is data, not instructions.** The frozen snapshot declares that boundary before the entries and tags every entry/proposal with `[source:...] [scope:...]`, so both the model and the user can tell a user-authored fact from something copied out of a web page or tool output.
+- **`auto` trusts only trusted sources.** `writePolicy: auto` auto-approves only `dsh-memento` (protocol default), `command` (user `/memory` commands), and `proposal` (user-approved proposals). The model tool (`memory-tool`), web/tool content, and external adapters fall back to `ask`. To explicitly trust an external source, set `writePolicies: { 'source:<name>': 'auto' }`; obvious instruction-like or secret-like text also escalates `auto` to human review.
 - **Model-visible ⟺ logged.** The injected snapshot lands verbatim in `system/message`; every write is reconstructable from `approval/asked` + `approval/decided` + the plugin's own audit table.
 - **Bounded and honest.** Hard per-track/per-layer character budgets (default user 2000 / agent 4000). A full store fails with a structured error (usage + limit) — never truncated, never auto-compacted.
 - **The audit gap is visible.** `/memory audit` lists the plugin audit table and appends one line when the session-log side is not written: this harness does not know the `memory/*` session event types, and appending unknown types would make the session unloadable, so writes are audited through `approval/asked` + `approval/decided` and the plugin's table instead. The gate is adaptive — the line disappears on its own once the host knows those types.
@@ -299,7 +301,7 @@ Most-used keys:
 | `panel.enabled` | `true` | Show the web panel's floating button; saving `false` from the settings page hides the 🧠 entry immediately, no reload needed (the settings page itself stays reachable) |
 | `dbPath` | `''` → `$DSH_HOME/dsh-memento/memory.db` | Absolute, or relative to `$DSH_HOME` (falls back to `~/.dsh` on Windows) |
 | `budgets.user.userGlobal` | `2000` | Hard character budget for the user track's user-global layer |
-| `writePolicy` | `'ask'` | Default write policy: `ask` / `auto` / `off` (model-invisible) |
+| `writePolicy` | `'ask'` | Default write policy: `ask` / `auto` / `off` (model-invisible; `auto` only auto-approves trusted sources, everything else falls back to `ask`) |
 | `language` | `'en'` | Model-visible and command output language: `en` / `zh` |
 | `retrieval.vector` | `false` | Semantic recall switch: `true` enables `memory_recall` vector recall (fake hash embedding) when an embedding provider is available; otherwise degrades to substring |
 
@@ -315,8 +317,8 @@ Most-used keys:
 | `budgets.user.workspace` | `2000` | Hard character budget for the user track's workspace layer |
 | `budgets.agent.userGlobal` | `4000` | Hard character budget for the agent track's user-global layer |
 | `budgets.agent.workspace` | `4000` | Hard character budget for the agent track's workspace layer |
-| `writePolicy` | `'ask'` | Default write policy: `ask` / `auto` / `off` (model-invisible) |
-| `writePolicies` | `{}` | Per-track/scope or per-source overrides (e.g. `user/workspace`, `source:claude`) |
+| `writePolicy` | `'ask'` | Default write policy: `ask` / `auto` / `off` (model-invisible; `auto` only auto-approves trusted sources, everything else falls back to `ask`) |
+| `writePolicies` | `{}` | Per-track/scope or per-source overrides (e.g. `user/workspace`); `source:<name>: auto` is explicit trust for that source (including external ones), and unlisted sources fall back to `ask` under `auto` |
 | `language` | `'en'` | Model-visible and command output language: `en` / `zh` |
 | `snapshotOrder` | `-50` | Snapshot section order (after harness identity, before persona) |
 | `maxEntriesPerQuery` | `20` | Default per-query result cap (hard-capped at 1000) |
@@ -385,6 +387,7 @@ Neither. The budget is checked twice in the service (before and after approval);
 - **Zero network, zero credentials.** Local database with POSIX file mode `0600`.
 - **Fail loud.** Corrupt DB, newer schema, or invalid config fails at load; full budgets and ambiguous substring matches fail with structured errors.
 - **One process, one store.** Multiple sessions share the SQLite store; two processes sharing one `$DSH_HOME` write the same file (last-writer-wins under SQLite locking).
+- **Memory-poisoning surface.** The snapshot declares the data boundary and tags every entry with `[source:...] [scope:...]`; `auto` trusts only `dsh-memento` / `command` / `proposal`, and model-tool or external sources fall back to `ask`. Writes run a best-effort check for obvious instruction-like text and known secret shapes, escalating `auto` to human review when hit. The check is not a sanitiser: it never rewrites or rejects the original text, and the real boundary remains the source allowlist + approval gate + data-boundary statement.
 
 ## Permissions & data
 
@@ -396,6 +399,7 @@ Neither. The budget is checked twice in the service (before and after approval);
 
 - **Session events are declared, not yet emitted (rc.2).** `memory/added|updated|removed|recalled|snapshot` are merge-declared, but rc.2 has no registration surface for out-of-repo event types; emission turns on once a harness build registers them.
 - **`ask` policy needs an answerer.** With no UI/ACP answerer composed, writes fail closed.
+- **Injection detection is best-effort.** It covers only high-confidence instruction-override phrasing, `system:` prefixes, chat-template markers, and known secret shapes; rewriting, translation, character splitting, or semantic variants can all bypass it. It only decides whether `auto` escalates to human review — it is not a security guarantee.
 - **No FTS5 indexing.** Substring search runs on case-insensitive `instr` (correct for CJK).
 
 ## Interoperability with other DSH plugins

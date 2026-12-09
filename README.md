@@ -116,6 +116,8 @@ dsh plugin --profile <name> add dsh-memento
 `dsh-memento` 把审批门做在**服务内部**、把证据留在**会话日志**里，并把「写满」当成错误而不是让模型随便写：
 
 - **审批门不可绕过。** 每条写路径（`add` / `replace` / `remove` / `seed`）都被强制经过服务内部的审批 waterfall，而非工具层。`writePolicy: ask | auto | off` 是模型看不见的配置；`replace` / `remove` / `consolidate` 的审批载荷携带将被改动条目的全文，被拒的写同样落一条 `*-denied` 审计行。
+- **记忆是数据，不是指令。** 冻结快照在条目前显式声明数据边界，并为每条条目/提案渲染 `[source:...] [scope:...]` 标签——模型和人都能区分「用户说的」与「网页/工具抄来的」。
+- **auto 只信任可信来源。** `writePolicy: auto` 默认只自动放行 `dsh-memento`（协议默认）、`command`（用户 `/memory` 命令）与 `proposal`（用户批准提案）；模型工具 `memory-tool`、web/tool 与外部适配器来源回退 `ask`。要显式信任某个外部来源，配置 `writePolicies: { 'source:<name>': 'auto' }`；命中明显指令注入/密钥形态时，auto 也会升级为人工审批。
 - **模型可见 ⟺ 已记录。** 注入的快照逐字进入 `system/message`；每次写都能从 `approval/asked` + `approval/decided` + 插件自有审计表重建。
 - **有界且诚实。** 每轨每层硬字符预算（默认 user 2000 / agent 4000）。写满返回结构化错误（用量 + 上限）——绝不截断、绝不自动压缩。
 - **审计缺口可见。** `/memory audit` 列出插件审计表，并在会话日志侧未落盘时附一行说明：本宿主不认识 `memory/*` 会话事件类型，而 append 未知类型会让该会话无法再加载，因此写入的审计由 `approval/asked` + `approval/decided` 与插件审计表承担。该提示随门自适应——宿主收录这些类型后自行消失。
@@ -299,7 +301,7 @@ Claude Desktop（`claude_desktop_config.json`）配置示例：
 | `panel.enabled` | `true` | 显示 Web 面板悬浮按钮；在设置页保存 `false` 后立即隐藏 🧠 入口，无需刷新（设置页本身不受影响） |
 | `dbPath` | `''` → `$DSH_HOME/dsh-memento/memory.db` | 绝对路径，或相对 `$DSH_HOME`（Windows 上回退到 `~/.dsh`） |
 | `budgets.user.userGlobal` | `2000` | user 轨 user-global 层的硬字符预算 |
-| `writePolicy` | `'ask'` | 默认写策略：`ask` / `auto` / `off`（模型不可见） |
+| `writePolicy` | `'ask'` | 默认写策略：`ask` / `auto` / `off`（模型不可见；`auto` 只自动放行可信来源，其它来源回退 `ask`） |
 | `language` | `'en'` | 模型可见文本与命令输出语言：`en` / `zh` |
 | `retrieval.vector` | `false` | 语义召回开关：`true` 且探测到嵌入 provider 时 `memory_recall` 走向量召回（伪嵌入），否则优雅降级回 substring |
 
@@ -315,8 +317,8 @@ Claude Desktop（`claude_desktop_config.json`）配置示例：
 | `budgets.user.workspace` | `2000` | user 轨 workspace 层的硬字符预算 |
 | `budgets.agent.userGlobal` | `4000` | agent 轨 user-global 层的硬字符预算 |
 | `budgets.agent.workspace` | `4000` | agent 轨 workspace 层的硬字符预算 |
-| `writePolicy` | `'ask'` | 默认写策略：`ask` / `auto` / `off`（模型不可见） |
-| `writePolicies` | `{}` | 按轨/作用域或按来源的覆盖（如 `user/workspace`、`source:claude`） |
+| `writePolicy` | `'ask'` | 默认写策略：`ask` / `auto` / `off`（模型不可见；`auto` 只自动放行可信来源，其它来源回退 `ask`） |
+| `writePolicies` | `{}` | 按轨/作用域或按来源的覆盖（如 `user/workspace`）；`source:<name>: auto` 是对该来源的显式信任（含外部来源），未列出的来源在 `auto` 下回退 `ask` |
 | `language` | `'en'` | 模型可见文本与命令输出语言：`en` / `zh` |
 | `snapshotOrder` | `-50` | 快照段顺序（在 harness 身份之后、persona 之前） |
 | `maxEntriesPerQuery` | `20` | 每次查询默认结果上限（硬上限 1000） |
@@ -385,6 +387,7 @@ profile patch 覆盖示例：
 - **零网络、零凭据。** 本地数据库，POSIX 文件权限 `0600`。
 - **失败要大声。** 库损坏、schema 过新或非法配置在加载期抛错；写满与子串歧义返回结构化错误。
 - **一进程一库。** 多个会话共享 SQLite 库；共享同一 `$DSH_HOME` 的两个进程写同一文件（SQLite 锁下后写覆盖）。
+- **记忆投毒面。** 快照带数据边界声明与 `[source:...] [scope:...]` 标签；`auto` 默认只信任 `dsh-memento` / `command` / `proposal`，模型工具与外部来源回退 `ask`；写入路径对明显指令式内容与已知密钥形态做 best-effort 检测，`auto` 命中时升级人工审批。检测不是消毒器：不重写、不拒绝原文，真正的边界仍是来源白名单 + 审批门 + 数据边界声明。
 
 ## 权限与数据
 
@@ -396,6 +399,7 @@ profile patch 覆盖示例：
 
 - **会话事件已声明、尚未发出（rc.2）。** `memory/added|updated|removed|recalled|snapshot` 已合并声明，但 rc.2 没有仓库外事件类型的注册面；一旦 harness 构建收录这些类型即自动开启发出。
 - **`ask` 策略需要 answerer。** 未组合 UI/ACP answerer 时，写入失败关闭。
+- **注入检测是 best-effort。** 只覆盖高置信的指令覆盖句式、`system:` 前缀、chat template 标记与已知密钥形态；改写、翻译、拆字或语义变体都能绕过。它只决定 `auto` 是否升级为人工审批，不是安全保证。
 - **无 FTS5 索引。** 子串搜索走大小写不敏感的 `instr`（对 CJK 正确）。
 
 ## 与其他 DSH 插件的互操作性

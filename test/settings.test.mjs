@@ -439,7 +439,8 @@ test('settings 缺失（headless）：行为与组合配置一致，panel 默认
 })
 
 test('工具执行面不受 settings 缺失影响（回归）', async () => {
-  const mounted = mount({ withSettings: false, composed: { writePolicy: 'auto' } })
+  // 模型工具来源在 auto 下默认回退审批；本用例只测 settings 缺失不影响工具面。
+  const mounted = mount({ withSettings: false, composed: { writePolicy: 'auto', writePolicies: { 'source:memory-tool': 'auto' } } })
   try {
     const tool = mounted.mock.tools.find((def) => def.name === 'memory')
     assert.ok(tool)

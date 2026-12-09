@@ -37,6 +37,7 @@ import {
 } from './lib/errors.mjs'
 import { validateBudgets, budgetReport, budgetLimits, checkBudget } from './lib/budget.mjs'
 import { buildWriteReason, isMemoryWriteRequest, applyWritePolicy, normalizeWritePolicy, resolveWritePolicy, validateWritePolicies, parseWriteReason } from './lib/gate.mjs'
+import { inspectMemoryText } from './lib/inspect.mjs'
 import { MemoryProtocolCore, PROTOCOL_ID, PROTOCOL_VERSION, PROTOCOL_URI, normalizeTags, validateMemoryEntry, validateExportEnvelope, validateAuditRow, MAX_TAGS_PER_ENTRY, MAX_TAG_LENGTH } from './lib/protocol.mjs'
 import { MemoryAdapterRegistry } from './lib/registry.mjs'
 import { REFERENCE_ADAPTERS } from './lib/adapters.mjs'
@@ -344,6 +345,25 @@ function maybeAppendSessionEvent(session, type, data) {
  */
 function sessionAuditGateOpen() {
   return KNOWN_SESSION_EVENT_TYPES.has(SESSION_EVENTS.added)
+}
+
+/**
+ * 从审批载荷中取出「本次写入的新内容」，供 auto 下的指令注入/密钥形态检测。
+ * replace/consolidate 的载荷同时携带旧条目全文（approve-what-you-see），只检测
+ * 新文本，避免删除或清理已污染条目时被旧内容反复升级审批；remove 不引入新内容。
+ * @param {{action: string, text: string}} parsed - parseWriteReason 的结果。
+ * @returns {string} 需要检测的文本。
+ */
+function newContentOfWrite(parsed) {
+  if (parsed.action === 'remove') return ''
+  const marker = parsed.action === 'replace'
+    ? '\n\nto:\n'
+    : parsed.action === 'consolidate'
+      ? '\nnew text: '
+      : null
+  if (marker === null) return parsed.text
+  const at = parsed.text.lastIndexOf(marker)
+  return at === -1 ? parsed.text : parsed.text.slice(at + marker.length)
 }
 
 /**
@@ -1143,6 +1163,8 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
   // 审批 answerer：认领本插件的记忆写请求并按粒度策略裁决（writePolicies 精确键 >
   // track/scope > 全局 writePolicy；prepend 保证 auto/off 的确定性先于 UI answerer；
   // 会话级 never 策略在审批服务内部先裁决，任何 answerer 都无法绕过）。
+  // auto 只对可信来源短路：模型工具（memory-tool）、web/tool、外部适配器来源回退
+  // ask；即使解析为 auto，命中明显指令注入/密钥形态也升级为一次人工审批。
   ctx.on('approval/request', /**
     * seam 的 next() 返回带字面量的 ApprovalOutcome，而 lib/gate.mjs（零 DSH 依赖）
     * 只能声明 string——在 seam 边界收口一次，不用 as any 蒙类型门。
@@ -1152,10 +1174,15 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
     */ async function answerer(req, next) {
     if (!isMemoryWriteRequest(req)) return next()
     const parsed = parseWriteReason(/** @type {string} */ (/** @type {{reason: string}} */ (req).reason))
+    // 无法解析的本插件请求按失败封闭处理：auto 不跳过审批，off 仍然拒绝。
+    const failClosed = live.writePolicy === 'auto' ? 'ask' : live.writePolicy
     const effective = parsed === null
-      ? live.writePolicy
+      ? failClosed
       : resolveWritePolicy(live.writePolicies, live.writePolicy, parsed.track, parsed.scope, parsed.source)
-    return /** @type {ApprovalOutcome} */ (await applyWritePolicy(effective, req, next))
+    const policy = effective === 'auto' && parsed !== null && inspectMemoryText(newContentOfWrite(parsed)).length > 0
+      ? 'ask'
+      : effective
+    return /** @type {ApprovalOutcome} */ (await applyWritePolicy(policy, req, next))
   }, { prepend: true })
 
   ctx.tools.register(/** @type {import('@deepseek-ai/dsh-tools').ToolDefinition} */ (makeMemoryTool(service, resolved.language)))
