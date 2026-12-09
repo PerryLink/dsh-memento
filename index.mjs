@@ -603,8 +603,9 @@ export function makeMemoryTool(service, language = 'en') {
               {
                 sessionId: exec.agent?.session?.id,
                 session: exec.agent?.session,
-                // 会话内读按可见集过滤（共享 + 本 agent），与冻结快照同一语义。
+                // 会话内读按可见集过滤（共享 + 本 agent + 本 cwd 工作区），与冻结快照同一语义。
                 agentKey: agentKeyOf(/** @type {string | undefined} */ (exec.agent?.session?.header?.agentPreset)),
+                workspaceKey: workspaceKeyOf(/** @type {string | undefined} */ (exec.agent?.session?.header?.cwd)),
               },
             )
             return {
@@ -1975,11 +1976,12 @@ export function makeMemoryRecallTool(service, ctx, live) {
       const sessionId = /** @type {string | undefined} */ (exec.agent?.session?.id)
       const session = /** @type {MemorySessionLike | null | undefined} */ (exec.agent?.session ?? null)
       const agentKey = agentKeyOf(/** @type {string | undefined} */ (exec.agent?.session?.header?.agentPreset))
+      const workspaceKey = workspaceKeyOf(/** @type {string | undefined} */ (exec.agent?.session?.header?.cwd))
       const limit = args.memoryLimit ?? 10
       const retriever = live.retriever ?? null
       const memory = retriever === null
-        ? service.query({ text: args.query, limit }, { sessionId, session, agentKey })
-        : recallViaRetriever(service, retriever, args.query, limit, { sessionId, session, agentKey })
+        ? service.query({ text: args.query, limit }, { sessionId, session, agentKey, workspaceKey })
+        : recallViaRetriever(service, retriever, args.query, limit, { sessionId, session, agentKey, workspaceKey })
       const history = await recallHistory(
         ctx,
         args.query,
@@ -2012,14 +2014,13 @@ export function makeMemoryRecallTool(service, ctx, live) {
  * @param {import('./lib/retrieval.mjs').RetrievalProvider} retriever - 语义检索器。
  * @param {string} query - 检索词。
  * @param {number} limit - 返回上限。
- * @param {{sessionId?: string, session?: MemorySessionLike | null, agentKey: string}} opts - {sessionId, session, agentKey}。
+ * @param {{sessionId?: string, session?: MemorySessionLike | null, agentKey: string, workspaceKey: string}} opts - {sessionId, session, agentKey, workspaceKey}。
  * @returns {MemoryQueryResult}。
  */
 function recallViaRetriever(service, retriever, query, limit, opts) {
-  const workspaceKey = workspaceKeyOf(/** @type {string | undefined} */ (opts.session?.header?.cwd))
   const entries = visibleEntries(
     /** @type {Array<{id: string, track: string, scope: string, workspaceKey: string, agentKey: string, text: string, createdAt: number}>} */ (service.store.listEntries()),
-    workspaceKey,
+    opts.workspaceKey,
     opts.agentKey,
   )
   const ranked = /** @type {MemoryEntry[]} */ (retriever.retrieve(query, entries))

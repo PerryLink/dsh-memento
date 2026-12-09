@@ -137,8 +137,9 @@ export interface MemoryService {
   budgets(): MemoryBudgetRow[]
 
   /** 子串查询（无审批）；带 sessionId 时记 recalled 审计，带 session 时按已知事件类型自适应派发 memory/recalled。
-   *  opts.agentKey 给定时按会话可见集过滤（共享层 + 指定 agent 键）；缺省不过滤（管理面全量视图）。 */
-  query(filter?: { track?: MemoryTrack; scope?: MemoryScope; text?: string; limit?: number }, opts?: { sessionId?: string; session?: MemorySessionLike | null; agentKey?: string }): MemoryQueryResult
+   *  opts.agentKey/opts.workspaceKey 给定时按会话可见集过滤（共享层 + 指定 agent 键 + 指定 cwd 的
+   *  workspace 层；user-global 全见）；缺省不过滤（管理面全量视图）。 */
+  query(filter?: { track?: MemoryTrack; scope?: MemoryScope; text?: string; limit?: number }, opts?: { sessionId?: string; session?: MemorySessionLike | null; agentKey?: string; workspaceKey?: string }): MemoryQueryResult
 
   /** 新增条目（审批门 + 预算门）。 */
   add(input: MemoryEntryInput, write: MemoryWriteContext): Promise<{ entry: MemoryEntry; usage: MemoryUsage }>

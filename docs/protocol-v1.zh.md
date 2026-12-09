@@ -90,7 +90,8 @@
 
 - `query(filter?, opts?)`——子串检索（ASCII 大小写不敏感折叠；对 CJK 正确）。无审批。
   选项：`track`/`scope`/`text`/`limit`（Provider 硬钳 1000）、`opts.sessionId`（落 `recalled`
-  审计行）、`opts.agentKey`（会话可见集过滤）。
+  审计行）、`opts.agentKey`（共享层 + 本 agent 键）、`opts.workspaceKey`（全部 `user-global`
+  条目 + 本 cwd 键的 `workspace` 条目）。会话内读必须两个都传；缺省不过滤 = 管理面全量视图。
 - `budgets()`——每轨每层用量报表（`{track, scope, used, limit}` 行）。
 - 排序：命中 query 的条目 `recallCount + 1` 并更新 `lastRecalled`；结果按
   `recall_count DESC, updated_at DESC` 排序。

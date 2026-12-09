@@ -2,7 +2,7 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, rmSync, readFileSync, statSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, rmSync, readFileSync, statSync, existsSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -20,6 +20,51 @@ function tempStore() {
 function closeAndClean({ dir, store }) {
   store.close()
   rmSync(dir, { recursive: true, force: true })
+}
+
+/** 表列名（PRAGMA table_info；迁移断言用）。 */
+function columnNames(db, table) {
+  return /** @type {Array<{name: string}>} */ (db.prepare(`PRAGMA table_info(${table})`).all()).map((column) => column.name)
+}
+
+/**
+ * 合成 v1 库（历史 schema 快照，纯合成数据）；返回 raw 连接，测试可继续注入
+ * 「迁移做了一半」或损坏状态。v1 是逐级迁移 fixture 模式的第一块样本。
+ * @param {string} dbPath - 目标库路径。
+ * @returns {DatabaseSync} 已建好 v1 schema、schema_version=1 的连接。
+ */
+function createV1Database(dbPath) {
+  const db = new DatabaseSync(dbPath)
+  db.exec(`
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE entries (
+      id TEXT PRIMARY KEY,
+      track TEXT NOT NULL CHECK (track IN ('user', 'agent')),
+      scope TEXT NOT NULL CHECK (scope IN ('user-global', 'workspace')),
+      workspace_key TEXT NOT NULL DEFAULT '',
+      text TEXT NOT NULL,
+      source TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      session_id TEXT
+    );
+    CREATE INDEX entries_track_scope ON entries (track, scope);
+    CREATE TABLE audit (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      ts INTEGER NOT NULL,
+      action TEXT NOT NULL,
+      track TEXT,
+      scope TEXT,
+      entry_id TEXT,
+      text TEXT,
+      outcome TEXT,
+      source TEXT,
+      session_id TEXT
+    );
+    CREATE INDEX audit_ts ON audit (ts);
+    INSERT INTO meta (key, value) VALUES ('schema_version', '1');
+  `)
+  return db
 }
 
 test('打开即建库：schema 版本落地，0600（POSIX）', (t) => {
@@ -273,37 +318,7 @@ test('v1 库逐级迁移到 v2：条目/审计数据完好，proposals 表就绪
   const dir = mkdtempSync(path.join(tmpdir(), 'dsh-memento-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const dbPath = path.join(dir, 'memory.db')
-  // 合成 v1 库（历史 schema 快照，纯合成数据；迁移 fixture 模式的第一块样本）。
-  const v1 = new DatabaseSync(dbPath)
-  v1.exec(`
-    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-    CREATE TABLE entries (
-      id TEXT PRIMARY KEY,
-      track TEXT NOT NULL CHECK (track IN ('user', 'agent')),
-      scope TEXT NOT NULL CHECK (scope IN ('user-global', 'workspace')),
-      workspace_key TEXT NOT NULL DEFAULT '',
-      text TEXT NOT NULL,
-      source TEXT NOT NULL,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      session_id TEXT
-    );
-    CREATE INDEX entries_track_scope ON entries (track, scope);
-    CREATE TABLE audit (
-      seq INTEGER PRIMARY KEY AUTOINCREMENT,
-      ts INTEGER NOT NULL,
-      action TEXT NOT NULL,
-      track TEXT,
-      scope TEXT,
-      entry_id TEXT,
-      text TEXT,
-      outcome TEXT,
-      source TEXT,
-      session_id TEXT
-    );
-    CREATE INDEX audit_ts ON audit (ts);
-    INSERT INTO meta (key, value) VALUES ('schema_version', '1');
-  `)
+  const v1 = createV1Database(dbPath)
   v1.prepare(`INSERT INTO entries (id, track, scope, workspace_key, text, source, created_at, updated_at, session_id)
     VALUES ('e-v1', 'user', 'user-global', '', 'v1 遗留条目', 'dsh-memento', 1, 1, 's-v1')`).run()
   v1.prepare(`INSERT INTO audit (ts, action, track, scope, entry_id, text, outcome, source, session_id)
@@ -319,6 +334,143 @@ test('v1 库逐级迁移到 v2：条目/审计数据完好，proposals 表就绪
   const proposal = store.proposalUpsert({ kind: 'compaction-summary', track: 'agent', scope: 'workspace', text: '迁移后可用', sessionId: 's-v1' })
   assert.ok(proposal, 'proposals 表就绪')
   store.close()
+})
+
+test('迁移自愈：旧版无事务迁移只做了一半（部分表/列已落、版本没写回）重开补齐，不报 duplicate column', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'dsh-memento-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const dbPath = path.join(dir, 'memory.db')
+  const raw = createV1Database(dbPath)
+  raw.prepare(`INSERT INTO entries (id, track, scope, workspace_key, text, source, created_at, updated_at, session_id)
+    VALUES ('e-partial', 'user', 'user-global', '', '半迁移前写入的条目', 'dsh-memento', 1, 1, 's-v1')`).run()
+  // 崩溃现场：v2 的 proposals 表与 v3 的 entries.agent_key 已提交，但 schema_version 仍是 1
+  //（旧版先逐级 ALTER、最后才写版本号；中间被杀就停在这里）。
+  raw.exec(`
+    CREATE TABLE proposals (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      track TEXT NOT NULL,
+      scope TEXT NOT NULL,
+      workspace_key TEXT NOT NULL DEFAULT '',
+      text TEXT NOT NULL,
+      source TEXT NOT NULL,
+      session_id TEXT,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'dismissed')),
+      created_at INTEGER NOT NULL,
+      decided_at INTEGER,
+      UNIQUE (session_id, kind)
+    );
+    CREATE INDEX proposals_status ON proposals (status);
+    ALTER TABLE entries ADD COLUMN agent_key TEXT NOT NULL DEFAULT '';
+  `)
+  raw.close()
+
+  const store = openMemoryStore(dbPath)
+  assert.equal(Number(store.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value), SCHEMA_VERSION, '补齐后版本 = 当前')
+  assert.equal(store.listEntries()[0].text, '半迁移前写入的条目', '迁移不丢数据')
+  const entryColumns = columnNames(store.db, 'entries')
+  assert.equal(new Set(entryColumns).size, entryColumns.length, '补列幂等：没有重复列')
+  for (const name of ['agent_key', 'last_recalled', 'recall_count', 'tags', 'version']) {
+    assert.ok(entryColumns.includes(name), `entries 缺列 ${name}`)
+  }
+  assert.ok(columnNames(store.db, 'proposals').includes('agent_key'), 'proposals.agent_key 补齐')
+  assert.ok(store.proposalUpsert({ kind: 'compaction-summary', track: 'agent', scope: 'workspace', text: '补列后可用', sessionId: 's-partial' }), 'proposals 表可用')
+  store.close()
+
+  // 备份 = 迁移前的 v1 状态（含已提交数据），可用于人工回退。
+  const backup = new DatabaseSync(`${dbPath}.bak-v1`, { readOnly: true })
+  assert.equal(Number(backup.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value), 1, '备份保留迁移前版本')
+  assert.equal(backup.prepare('SELECT text FROM entries').get().text, '半迁移前写入的条目')
+  backup.close()
+})
+
+test('重复执行 migrate 幂等：版本回拨到 3 后重开不报 duplicate column', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'dsh-memento-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const dbPath = path.join(dir, 'memory.db')
+  const first = openMemoryStore(dbPath)
+  first.insertEntry({ track: 'user', scope: 'workspace', text: '回拨前的条目' })
+  first.db.prepare("UPDATE meta SET value = '3' WHERE key = 'schema_version'").run()
+  first.close()
+
+  const reopened = openMemoryStore(dbPath)
+  assert.equal(Number(reopened.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value), SCHEMA_VERSION)
+  assert.equal(reopened.listEntries()[0].text, '回拨前的条目')
+  assert.equal(new Set(columnNames(reopened.db, 'entries')).size, columnNames(reopened.db, 'entries').length, 'V4 列已存在时跳过 ALTER')
+  reopened.close()
+  assert.ok(existsSync(`${dbPath}.bak-v3`), '迁移前备份存在')
+})
+
+test('迁移原子性：中途失败整体回滚（版本/表/列都不变），修复后可重开完成', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'dsh-memento-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const dbPath = path.join(dir, 'memory.db')
+  const raw = createV1Database(dbPath)
+  raw.prepare(`INSERT INTO entries (id, track, scope, workspace_key, text, source, created_at, updated_at, session_id)
+    VALUES ('e-atomic', 'user', 'user-global', '', '回滚前的条目', 'dsh-memento', 1, 1, 's-v1')`).run()
+  // 让 V3 的 ALTER 必然失败（entries 是视图）：模拟迁移中途抛错。
+  raw.exec('DROP TABLE entries; CREATE VIEW entries AS SELECT 1 AS id')
+  raw.close()
+
+  let failure
+  assert.throws(
+    () => openMemoryStore(dbPath),
+    (error) => {
+      failure = error
+      return error instanceof StoreError && error.code === ERROR_CODES.STORE_CORRUPT
+    },
+  )
+  assert.match(failure.message, /rolled back/, '错误信息说明已回滚')
+  assert.equal(failure.details.backup, `${dbPath}.bak-v1`, '错误带备份路径')
+
+  // 回滚后：版本没写回、v2 建表没残留、视图也没被加列。
+  const rolledBack = new DatabaseSync(dbPath)
+  assert.equal(Number(rolledBack.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value), 1)
+  assert.equal(rolledBack.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'proposals'").get(), undefined, 'v2 的 proposals 建表随事务回滚')
+  assert.deepEqual(columnNames(rolledBack, 'entries'), ['id'], '失败迁移没有留下半列')
+
+  // 修复损坏对象后重开：迁移完整跑完，数据可用。
+  rolledBack.exec(`
+    DROP VIEW entries;
+    CREATE TABLE entries (
+      id TEXT PRIMARY KEY,
+      track TEXT NOT NULL CHECK (track IN ('user', 'agent')),
+      scope TEXT NOT NULL CHECK (scope IN ('user-global', 'workspace')),
+      workspace_key TEXT NOT NULL DEFAULT '',
+      text TEXT NOT NULL,
+      source TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      session_id TEXT
+    );
+    INSERT INTO entries (id, track, scope, workspace_key, text, source, created_at, updated_at, session_id)
+      VALUES ('e-atomic', 'user', 'user-global', '', '回滚前的条目', 'dsh-memento', 1, 1, 's-v1');
+  `)
+  rolledBack.close()
+
+  const recovered = openMemoryStore(dbPath)
+  assert.equal(Number(recovered.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value), SCHEMA_VERSION)
+  assert.equal(recovered.listEntries()[0].text, '回滚前的条目')
+  recovered.close()
+})
+
+test('v0 半成品库（meta 在、基础表/版本行缺）重开自愈到当前版本', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'dsh-memento-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const dbPath = path.join(dir, 'memory.db')
+  // 旧版首次建库中途崩溃：BASE_SCHEMA_SQL 只执行到 meta 就断了。
+  const raw = new DatabaseSync(dbPath)
+  raw.exec('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+  raw.close()
+
+  const store = openMemoryStore(dbPath)
+  assert.equal(Number(store.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get().value), SCHEMA_VERSION)
+  for (const name of ['entries', 'audit', 'proposals']) {
+    assert.ok(store.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(name), `${name} 表补齐`)
+  }
+  assert.ok(columnNames(store.db, 'entries').includes('tags'), 'V4 列补齐')
+  store.close()
+  assert.ok(existsSync(`${dbPath}.bak-v0`), 'v0 迁移前备份存在')
 })
 
 test('proposals：幂等 upsert、列表过滤、裁决与非法裁决响亮', (t) => {
@@ -364,6 +516,31 @@ test('queryEntries agentKey 过滤：共享 + 指定键；不带过滤全量（�
   assert.equal(filtered.total, 2, '共享 + alpha')
   assert.equal(store.queryEntries({ track: 'user', scope: 'user-global', agentKey: 'unknown' }).total, 1, '未知 agent 只见共享层')
   assert.equal(store.queryEntries({ track: 'user', scope: 'user-global' }).total, 2, '不带过滤全量')
+})
+
+test('queryEntries workspaceKey 过滤：user-global 全见 + 仅本 cwd 的 workspace 条目；不带过滤全量', (t) => {
+  const { dir, store } = tempStore()
+  t.after(() => closeAndClean({ dir, store }))
+  store.insertEntry({ track: 'user', scope: 'user-global', text: '用户全局偏好', agentKey: 'alpha' })
+  store.insertEntry({ track: 'agent', scope: 'workspace', workspaceKey: '/w-a', text: 'A 项目客户名', agentKey: 'alpha' })
+  store.insertEntry({ track: 'agent', scope: 'workspace', workspaceKey: '/w-b', text: 'B 项目客户名', agentKey: 'alpha' })
+  store.insertEntry({ track: 'agent', scope: 'workspace', workspaceKey: '/w-a', text: '别的 agent 的 A 约定', agentKey: 'beta' })
+
+  const inA = store.queryEntries({ workspaceKey: '/w-a', agentKey: 'alpha' })
+  assert.equal(inA.total, 2, 'user-global + 本 cwd 本 agent 的 workspace 条目')
+  assert.ok(inA.entries.some((entry) => entry.text === '用户全局偏好'), '共享层不被 workspace 条件过滤掉')
+  assert.ok(inA.entries.some((entry) => entry.text === 'A 项目客户名'))
+  assert.ok(!inA.entries.some((entry) => entry.text.includes('B 项目')), '跨工作区不可见')
+  assert.ok(!inA.entries.some((entry) => entry.text.includes('别的 agent')), '跨 agent 不可见')
+
+  // 显式 scope=workspace 时共享层本来就不在范围内，但 workspace 仍只限本键。
+  const workspaceOnly = store.queryEntries({ scope: 'workspace', workspaceKey: '/w-b', agentKey: 'alpha' })
+  assert.deepEqual(workspaceOnly.entries.map((entry) => entry.text), ['B 项目客户名'])
+  assert.equal(store.queryEntries({ workspaceKey: '/w-other', agentKey: 'alpha' }).total, 1, '未知工作区只见 user-global')
+
+  // 管理面/未带会话上下文的调用保持全量（向后兼容）。
+  assert.equal(store.queryEntries({}).total, 4)
+  assert.equal(store.queryEntries({ agentKey: 'alpha' }).total, 3, '只给 agentKey 时不按 workspace 过滤')
 })
 
 test('resolveDbPath：显式绝对/相对路径与 harness 主目录；DSH_HOME 未导出回退 ~/.dsh', () => {

@@ -103,7 +103,9 @@ carries each target's resolved text (300-char excerpt cap per target) + the new 
 
 - `query(filter?, opts?)` — substring search (case-insensitive ASCII fold; correct for CJK).
   No approval. Options: `track` / `scope` / `text` / `limit` (provider hard-caps at 1000),
-  `opts.sessionId` (records a `recalled` audit row), `opts.agentKey` (session-visibility filter).
+  `opts.sessionId` (records a `recalled` audit row), `opts.agentKey` (shared + this agent key),
+  `opts.workspaceKey` (all `user-global` entries plus `workspace` entries of this cwd key).
+  Session-facing reads pass both keys; omitting them is the management/full view.
 - `budgets()` — per-track×scope usage report (`{track, scope, used, limit}` rows).
 - Ranking: entries that hit a query get `recallCount + 1` and `lastRecalled` updated; query
   results order by `recall_count DESC, updated_at DESC`.

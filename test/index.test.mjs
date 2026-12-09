@@ -354,6 +354,41 @@ test('读过滤：会话内 query 按 agentKey 可见集过滤（共享 + 本 ag
   assert.ok(!toolResult.entries.some((entry) => entry.text === 'reviewer 偏好'), '不泄漏其它 agent 条目')
 })
 
+test('SEC-1：memory action=query 按 workspaceKey 过滤——A 写 workspace，B 查不到；user-global 跨区仍可见', async (t) => {
+  const mounted = mount({ writePolicy: 'auto' })
+  t.after(() => teardown(mounted))
+  const { mock } = mounted
+  const service = mock.services.get('memory')
+  const sessionA = makeSession({ id: 'scope-a', cwd: 'C:\\work\\proj-a', agentPreset: 'coder' })
+  const sessionB = makeSession({ id: 'scope-b', cwd: 'C:\\work\\proj-b', agentPreset: 'coder' })
+  await service.add({ track: 'agent', scope: 'workspace', text: 'A 项目内部约定：客户蓝鲸' }, { agent: makeAgent(sessionA) })
+  await service.add({ track: 'user', scope: 'user-global', text: '用户全局偏好：中文' }, { agent: makeAgent(sessionA) })
+  await service.add({ track: 'agent', scope: 'user-global', text: 'agent 全局约定：先备份' }, { agent: makeAgent(sessionA) })
+
+  const tool = mock.tools.find((candidate) => candidate.name === 'memory')
+  const queryA = await tool.execute({ action: 'query' }, makeExec({ agent: makeAgent(sessionA) }))
+  assert.ok(queryA.entries.some((entry) => entry.text.includes('客户蓝鲸')), 'A 自己能查到本工作区条目')
+  assert.ok(queryA.entries.some((entry) => entry.text.includes('用户全局偏好')), 'A 能看到 user-global')
+  assert.ok(queryA.entries.some((entry) => entry.text.includes('agent 全局约定')), 'A 能看到 agent/user-global')
+
+  const queryB = await tool.execute({ action: 'query' }, makeExec({ agent: makeAgent(sessionB) }))
+  assert.equal(queryB.entries.some((entry) => entry.text.includes('客户蓝鲸')), false, 'B 查不到 A 的 workspace 条目')
+  assert.equal(queryB.entries.some((entry) => entry.scope === 'workspace'), false, 'B 的 workspace 层为空')
+  assert.ok(queryB.entries.some((entry) => entry.text.includes('用户全局偏好')), 'user-global 在 B 仍可见')
+  assert.ok(queryB.entries.some((entry) => entry.text.includes('agent 全局约定')), 'agent/user-global 在 B 仍可见')
+
+  // 显式 scope=workspace 也不能绕过工作区条件。
+  const scopedB = await tool.execute({ action: 'query', scope: 'workspace' }, makeExec({ agent: makeAgent(sessionB) }))
+  assert.equal(scopedB.total, 0, 'B 的 workspace 查询零命中')
+
+  // memory_recall 的默认子串路径（无 vector retriever）与语义召回路径同样按工作区过滤。
+  const recallTool = mock.tools.find((candidate) => candidate.name === 'memory_recall')
+  const recallB = await recallTool.execute({ query: '蓝鲸' }, makeExec({ agent: makeAgent(sessionB) }))
+  assert.equal(recallB.memory.total, 0, 'memory_recall 不跨工作区召回')
+  const recallA = await recallTool.execute({ query: '蓝鲸' }, makeExec({ agent: makeAgent(sessionA) }))
+  assert.equal(recallA.memory.total, 1, 'memory_recall 在本工作区命中')
+})
+
 test('P0-4：replace 审批期间并发新增填满预算 → 复审以此刻用量拒绝，零落盘', async (t) => {
   const mounted = mount({
     writePolicy: 'ask',

@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Read-path isolation: `memory action=query` is scoped by workspace key.** Session-facing reads (`memory` tool and `memory_recall`) now pass both `agentKey` and `workspaceKey`; the provider accepts an optional `workspaceKey` filter with the snapshot visibility rules (`user-global` always visible, `workspace` only for the session cwd). Management views (panel, `/memory` command) remain unfiltered by design.
+- **Schema migrations are atomic and self-healing.** New-database creation and every migration step run inside one transaction; a consistent pre-migration backup (`VACUUM INTO` → `memory.db.bak-vN`, WAL frames included) is written first. `CREATE TABLE/INDEX IF NOT EXISTS` plus per-column checks make reruns after a partially applied migration idempotent instead of hitting `duplicate column name` → `STORE_CORRUPT`.
+- Marketplace compatibility metadata now declares `0.2.2-rc.5` and `0.2.3-alpha.4`.
 - Compatibility: declare DeepSeek Harness 0.2.3-alpha.4 support (>=0.2.3-0 <0.3.0-0 in engines.dsh and every @deepseek-ai/dsh-* peer range) and refresh README verification stamps.
 - **The test harness and scripts run on the 0.2.3-alpha.4 service graph.** devDependencies move to `0.2.3-alpha.4`, cordis `4.2.0-alpha.3`, and loader/include `1.2.0-alpha.3`; the real Loader composition mounts the `session-store` / `session-data-persisted` / `session-projection` rows, `@deepseek-ai/dsh-tool-registry-native` replaces the removed `dsh-tool-executor-native`, and the runner publishes a live Session through the R6 `ArraySessionData` → `sessions.prepare` → `enter`/`announce` sequence. `ctx.tools.schemas()` becomes `ctx.tools.getAll()`.
 
