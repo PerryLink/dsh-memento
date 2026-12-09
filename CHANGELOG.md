@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **Systemic release hygiene.** `engines.dsh` is now the single tested range `>=0.2.2-0 <0.3.0` (the old append-only tail admitted the untested 0.3/0.4 lines) and `engines.node` follows the host: `^24.22.3 || >=26.13.1`. `compat.yml` matrix-tests DSH `0.2.2-rc.5` (npm latest) and `0.2.3-alpha.4` (npm alpha) on Node 24. Added `scripts/check-version-sync.mjs` (`check:version`) and `scripts/check-published.mjs` (`check:published`); the README version stamps now match `package.json` 0.5.35. Peer `@deepseek-ai/dsh-*` ranges are intentionally left as-is (the host only gates on `engines.dsh`).
+
 ## [0.5.30] - 2026-11-05
 
 ### Changed

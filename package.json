@@ -168,11 +168,13 @@
     "typescript": "^7.0.2"
   },
   "scripts": {
-    "check": "pnpm run lint && pnpm run typecheck && pnpm test && pnpm run check:readmes && pnpm run verify:self-contained && pnpm run check:lockfile && npm run typecheck:ci && npm run check:client && npm run check:coverage && npm run verify:artifacts",
+    "check": "pnpm run lint && pnpm run check:version && pnpm run typecheck && pnpm test && pnpm run check:readmes && pnpm run verify:self-contained && pnpm run check:lockfile && npm run typecheck:ci && npm run check:client && npm run check:coverage && npm run verify:artifacts",
     "test": "node --test \"test/*.test.mjs\"",
     "coverage": "node --test --experimental-test-coverage \"test/*.test.mjs\"",
     "lint": "oxlint",
     "check:coverage": "node scripts/check-coverage.mjs",
+    "check:version": "node scripts/check-version-sync.mjs",
+    "check:published": "node scripts/check-published.mjs",
     "typecheck": "node scripts/typecheck-checkout.mjs",
     "typecheck:ci": "tsc -p tsconfig.check.ci.json",
     "check:client": "tsc -p tsconfig.check.client.json",
@@ -195,8 +197,8 @@
     "llm"
   ],
   "engines": {
-    "node": "^22.19.0 || >=24.9.0",
-    "dsh": ">=0.2.0-0 <0.4.0-0 || >=0.2.3-0 <0.3.0-0"
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": ">=0.2.2-0 <0.3.0"
   },
   "publishConfig": {
     "access": "public"

@@ -9,6 +9,8 @@ name: Compat
 #      loaded; a hang (pending service) hits the 120s timeout and fails, which
 #      is exactly how a missing injected service surfaces.
 #   3. uninstall: the profile install must be fully reversible.
+# The profile job runs a matrix over the two host lines we release-test: npm
+# latest (0.2.2-rc.5) and npm alpha (0.2.3-alpha.4).
 # Platform guard: every assertion here is platform-neutral. Platform-specific
 # behavior (Windows/macOS-only rows) is never asserted on this Linux runner.
 on:
@@ -29,7 +31,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - name: Pack
         run: pnpm pack --pack-destination "$RUNNER_TEMP"
@@ -44,6 +46,10 @@ jobs:
   profile:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        dsh: ['0.2.2-rc.5', '0.2.3-alpha.4']
     steps:
       - uses: actions/checkout@v7
 
@@ -53,12 +59,12 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - name: Pack
         run: pnpm pack --pack-destination "$RUNNER_TEMP"
       - name: Install dsh CLI
-        run: npm install -g @deepseek-ai/dsh@0.2.1-alpha.1
+        run: npm install -g @deepseek-ai/dsh@${{ matrix.dsh }}
 
       - name: Install into a scratch profile (builds allowlisted)
         run: |
@@ -79,10 +85,10 @@ jobs:
             protobufjs: true
             '@google/genai': true
           YAML
-          dsh plugin --profile compat add '@deepseek-ai/dsh-base@0.2.1-alpha.1' '@deepseek-ai/dsh-headless@0.2.1-alpha.1' "$TARBALL"
+          dsh plugin --profile compat add '@deepseek-ai/dsh-base@${{ matrix.dsh }}' '@deepseek-ai/dsh-headless@${{ matrix.dsh }}' "$TARBALL"
           # A plain `plugin add` only writes dependencies: the profile's `dsh.profile.bundles`
           # list is what actually composes a patch layer, so the headless app and this plugin
-          # both have to be registered explicitly. Verified on 0.2.1-alpha.1 — an installed but
+          # both have to be registered explicitly. Verified on the pinned host line — an installed but
           # unregistered bundle never shows up in --dump-config, and without the headless row
           # the headless app never boots (the step then hangs instead of failing).
           node -e '

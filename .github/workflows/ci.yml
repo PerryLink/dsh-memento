@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        node: ['22.19', '24']
+        node: [24]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -23,6 +23,7 @@ jobs:
       - run: npm ci --legacy-peer-deps
       - run: npm test
       - run: npm run lint
+      - run: npm run check:version
       # 三把类型尺子，缺任一把都不算类型面有证据：
       # checkout 面（有宿主 checkout 才量；runner 上没有 ⇒ 打印"不可验证"并 exit 0）；
       # 已发布线（node_modules，恒量）；客户端面（DOM，恒量）。
