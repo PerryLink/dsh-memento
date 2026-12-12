@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -23,6 +24,8 @@ import * as plugin from '../index.mjs'
 async function mountHarness(config = {}) {
   const dbPath = join(mkdtempSync(join(tmpdir(), 'dsh-memento-lifecycle-')), 'memory.db')
   const ctx = new Context()
+  // 0.3.0-alpha.1: the projection registry injects the sessionData service.
+  await ctx.plugin(PersistedSessionDataService)
   // 0.2.3-alpha.4: SystemPrompt injects sessionProjections; mount the registry first.
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
@@ -78,6 +81,8 @@ test('disposing the contributing fiber removes the memory seam and tools', async
 test('disposing the contributing fiber removes the panel routes and remount re-registers cleanly', async () => {
   const dbPath = join(mkdtempSync(join(tmpdir(), 'dsh-memento-lifecycle-')), 'memory.db')
   const ctx = new Context()
+  // 0.3.0-alpha.1: the projection registry injects the sessionData service.
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   ctx.provide('approval', { request: async () => 'allowed-once', overrideOf: () => undefined, config: { policy: 'ask' } })

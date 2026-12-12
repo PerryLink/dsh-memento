@@ -11,7 +11,7 @@
 
 Uma costura tipada `ctx.memory` mais um provedor SQLite local, a ferramenta `memory` e a injeção de um instantâneo congelado: outros plugins de memória vendem um armazém; este vende a costura, a porta de aprovação de escrita e uma auditoria reconstruível a partir do registro de sessão.
 
-Última verificação: DeepSeek Harness `dsh-v0.2.3-alpha.4` (2026-12-05).
+Última verificação: DeepSeek Harness `dsh-v0.3.0-alpha.1` (2026-12-12).
 
 [Instalar](#instalação-em-três-passos) · [Configuração](#configuração) · [FAQ](#faq) · [简体中文](README.md) · [English](README.en.md) · [Español](README.es.md) · [Português](README.pt.md) · [हिन्दी](README.hi.md)
 

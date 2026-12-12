@@ -7,13 +7,13 @@
 
 # dsh-memento
 
-Current version `0.5.35`.
+Current version `0.5.36`.
 
 **Remember across sessions — with every write behind an approval gate and an audit trail.**
 
 A typed `ctx.memory` seam plus a local SQLite provider, a `memory` tool and a frozen snapshot injection: other memory plugins sell a warehouse, this one sells the seam, the write approval gate and an audit chain rebuildable from the session log.
 
-Last verified on DeepSeek Harness `dsh-v0.2.3-alpha.4` (2026-12-05).
+Last verified on DeepSeek Harness `dsh-v0.3.0-alpha.1` (2026-12-12).
 
 [Install](#three-step-setup) · [Configuration](#configuration) · [FAQ](#faq) · [简体中文](README.md) · [English](README.en.md) · [Español](README.es.md) · [Português](README.pt.md) · [हिन्दी](README.hi.md)
 

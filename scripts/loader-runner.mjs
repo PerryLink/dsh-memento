@@ -187,7 +187,12 @@ try {
   // R6 (0.2.3-alpha.4): build the Session over array-backed data and publish it
   // through the store — prepare → enter/announce under the root fiber effect.
   const sessionId = SessionId('dsh-memento-loader-runner')
-  const sessionData = new ArraySessionData(checkSessionLog(sessionId, buildSessionHeader(sessionId), undefined, undefined, 'snapshot'))
+  // 0.2.3-alpha.4 -> 0.3.0-alpha.1: array session data binds the `sessionData`
+  // service it is constructed with (the loader row provides it on this ctx).
+  const sessionData = new ArraySessionData(
+    checkSessionLog(sessionId, buildSessionHeader(sessionId), undefined, undefined, 'snapshot'),
+    /** @type {any} */ (ctx.sessionData),
+  )
   const session = ctx.sessions.prepare(sessionData, { mode: 'create' })
   ctx.effect(function* () {
     yield ctx.sessions.enter(session)
