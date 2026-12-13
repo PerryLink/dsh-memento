@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.40] - 2026-12-13
+
 ### Added
 
 - **Unattended writes (opt-in) and approval-posture diagnostics.** New `Config.unattendedWrites` (default `false`) self-approves memory writes at the plugin layer (auto→allow, off→reject, ask→fail closed) without the approval seam, for `ApprovalPolicy=never` / headless runs where no approval prompt can appear. When the session's approval posture is `never` and unattended writes are off, the write now fails with a `WRITE_DENIED` message that names the cause and the exact remedy (`unattendedWrites: true` or the `auto` permission preset) instead of a generic `rejected`. The decision lives in `lib/gate.mjs` (`decideUnattendedWrite`) inside `MemoryProtocolCore`; `writePolicy` still wins, every unattended write is audited (`unattended-writes-enabled` on enable), and SEC-2 content inspection still fails closed on instruction-injection/secret shapes (no human available to escalate to).
