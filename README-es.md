@@ -6,6 +6,8 @@
 
 # dsh-memento
 
+Versión actual `0.5.41`.
+
 **Recuerda entre sesiones, con cada escritura detrás de una puerta de aprobación y de un rastro de auditoría.**
 
 Una costura tipada `ctx.memory` más un proveedor SQLite local, la herramienta `memory` y la inyección de una instantánea congelada: otros plugins de memoria venden un almacén; este vende la costura, la puerta de aprobación de escritura y una auditoría reconstruible desde el registro de sesión.
