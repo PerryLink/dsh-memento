@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **Read-path isolation: `memory action=query` is scoped by workspace key.** Session-facing reads (`memory` tool and `memory_recall`) now pass both `agentKey` and `workspaceKey`; the provider accepts an optional `workspaceKey` filter with the snapshot visibility rules (`user-global` always visible, `workspace` only for the session cwd). Management views (panel, `/memory` command) remain unfiltered by design.
+- **Schema migrations are atomic and self-healing.** New-database creation and every migration step run inside one transaction; a consistent pre-migration backup (`VACUUM INTO` → `memory.db.bak-vN`, WAL frames included) is written first. `CREATE TABLE/INDEX IF NOT EXISTS` plus per-column checks make reruns after a partially applied migration idempotent instead of hitting `duplicate column name` → `STORE_CORRUPT`.
+- Marketplace compatibility metadata now declares `0.2.2-rc.5` and `0.2.3-alpha.4`.
+- Compatibility: declare DeepSeek Harness 0.2.3-alpha.4 support (>=0.2.3-0 <0.3.0-0 in engines.dsh and every @deepseek-ai/dsh-* peer range) and refresh README verification stamps.
+- **The test harness and scripts run on the 0.2.3-alpha.4 service graph.** devDependencies move to `0.2.3-alpha.4`, cordis `4.2.0-alpha.3`, and loader/include `1.2.0-alpha.3`; the real Loader composition mounts the `session-store` / `session-data-persisted` / `session-projection` rows, `@deepseek-ai/dsh-tool-registry-native` replaces the removed `dsh-tool-executor-native`, and the runner publishes a live Session through the R6 `ArraySessionData` → `sessions.prepare` → `enter`/`announce` sequence. `ctx.tools.schemas()` becomes `ctx.tools.getAll()`.
+
 ## [0.5.41] - 2026-12-13
 
 ### Changed
@@ -51,6 +57,27 @@
 
 - **Systemic release hygiene.** `engines.dsh` is now the single tested range `>=0.2.2-0 <0.3.0` (the old append-only tail admitted the untested 0.3/0.4 lines) and `engines.node` follows the host: `^24.22.3 || >=26.13.1`. `compat.yml` matrix-tests DSH `0.2.2-rc.5` (npm latest) and `0.2.3-alpha.4` (npm alpha) on Node 24. Added `scripts/check-version-sync.mjs` (`check:version`) and `scripts/check-published.mjs` (`check:published`); the README version stamps now match `package.json` 0.5.35. Peer `@deepseek-ai/dsh-*` ranges are intentionally left as-is (the host only gates on `engines.dsh`).
 
+## [0.5.34] - 2026-11-22
+
+### Changed
+
+- Marketplace display metadata: icon, localized title/description, author.
+
+## [0.5.33] - 2026-11-22
+
+- Compatibility: declare DeepSeek Harness 0.2.3-alpha.1 support (>=0.2.3-0 <0.3.0-0 in engines.dsh and every @deepseek-ai/dsh-* peer range) and refresh README verification stamps.
+
+## [0.5.32] - 2026-11-18
+
+### Added
+
+- **The README now carries the video walkthrough.** `docs/assets/dsh-memento-demo.mp4` — a 2 min 23 s narrated run, H.264 (Main @ 4.2) + AAC-LC stereo, 960×544, 1.87 MB — sits behind a click-to-open thumbnail (`docs/assets/dsh-memento-demo-video.png`: the documented terminal still with a play affordance, carrying no language-specific copy so all five READMEs share one asset). All five READMEs carry the block. Neither asset joins the published `files` list: the poster is referenced by absolute `raw.githubusercontent.com` URL, as the PNG and the GIF already were, and the MP4 by both a `github.com/blob` link and a raw direct-download link.
+
+### Changed
+
+- **The video is documented as a file to open, not as inline playback.** Two facts drive the wording, both checked against the hosts rather than assumed: GitHub's HTML sanitizer whitelists no `video`/`source` element, so a `<video>` tag in a README renders as nothing, and `raw.githubusercontent.com` serves `.mp4` as `application/octet-stream`, i.e. a download. The caption therefore says what to do — the thumbnail opens the MP4 file, and *Download raw file* is the fallback if it does not play on the page — rather than promising playback inside the README.
+- **The `@alex-debap` credit is restated with the role named.** `0.5.24` introduced the credit; this release names the role (**product manager**), writes out the scope it covers, and drops the version anchor `0.5.24` used. Two claims are narrowed to what the code actually guarantees: the write-approval gate is enforced inside the service so that **no model path** can bypass it — an in-process holder of `ctx.memory` can still reach the store — and the character budgets are hard **per track and per layer**, not per track alone.
+
 ## [0.5.30] - 2026-11-05
 
 ### Changed
@@ -90,35 +117,6 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-- **Read-path isolation: `memory action=query` is scoped by workspace key.** Session-facing reads (`memory` tool and `memory_recall`) now pass both `agentKey` and `workspaceKey`; the provider accepts an optional `workspaceKey` filter with the snapshot visibility rules (`user-global` always visible, `workspace` only for the session cwd). Management views (panel, `/memory` command) remain unfiltered by design.
-- **Schema migrations are atomic and self-healing.** New-database creation and every migration step run inside one transaction; a consistent pre-migration backup (`VACUUM INTO` → `memory.db.bak-vN`, WAL frames included) is written first. `CREATE TABLE/INDEX IF NOT EXISTS` plus per-column checks make reruns after a partially applied migration idempotent instead of hitting `duplicate column name` → `STORE_CORRUPT`.
-- Marketplace compatibility metadata now declares `0.2.2-rc.5` and `0.2.3-alpha.4`.
-- Compatibility: declare DeepSeek Harness 0.2.3-alpha.4 support (>=0.2.3-0 <0.3.0-0 in engines.dsh and every @deepseek-ai/dsh-* peer range) and refresh README verification stamps.
-- **The test harness and scripts run on the 0.2.3-alpha.4 service graph.** devDependencies move to `0.2.3-alpha.4`, cordis `4.2.0-alpha.3`, and loader/include `1.2.0-alpha.3`; the real Loader composition mounts the `session-store` / `session-data-persisted` / `session-projection` rows, `@deepseek-ai/dsh-tool-registry-native` replaces the removed `dsh-tool-executor-native`, and the runner publishes a live Session through the R6 `ArraySessionData` → `sessions.prepare` → `enter`/`announce` sequence. `ctx.tools.schemas()` becomes `ctx.tools.getAll()`.
-
-## [0.5.34] - 2026-11-22
-
-### Changed
-
-- Marketplace display metadata: icon, localized title/description, author.
-
-## [0.5.33] - 2026-11-22
-
-- Compatibility: declare DeepSeek Harness 0.2.3-alpha.1 support (>=0.2.3-0 <0.3.0-0 in engines.dsh and every @deepseek-ai/dsh-* peer range) and refresh README verification stamps.
-
-## [0.5.32] - 2026-11-18
-
-### Added
-
-- **The README now carries the video walkthrough.** `docs/assets/dsh-memento-demo.mp4` — a 2 min 23 s narrated run, H.264 (Main @ 4.2) + AAC-LC stereo, 960×544, 1.87 MB — sits behind a click-to-open thumbnail (`docs/assets/dsh-memento-demo-video.png`: the documented terminal still with a play affordance, carrying no language-specific copy so all five READMEs share one asset). All five READMEs carry the block. Neither asset joins the published `files` list: the poster is referenced by absolute `raw.githubusercontent.com` URL, as the PNG and the GIF already were, and the MP4 by both a `github.com/blob` link and a raw direct-download link.
-
-### Changed
-
-- **The video is documented as a file to open, not as inline playback.** Two facts drive the wording, both checked against the hosts rather than assumed: GitHub's HTML sanitizer whitelists no `video`/`source` element, so a `<video>` tag in a README renders as nothing, and `raw.githubusercontent.com` serves `.mp4` as `application/octet-stream`, i.e. a download. The caption therefore says what to do — the thumbnail opens the MP4 file, and *Download raw file* is the fallback if it does not play on the page — rather than promising playback inside the README.
-- **The `@alex-debap` credit is restated with the role named.** `0.5.24` introduced the credit; this release names the role (**product manager**), writes out the scope it covers, and drops the version anchor `0.5.24` used. Two claims are narrowed to what the code actually guarantees: the write-approval gate is enforced inside the service so that **no model path** can bypass it — an in-process holder of `ctx.memory` can still reach the store — and the character budgets are hard **per track and per layer**, not per track alone.
-
 ## [0.5.25] - 2026-10-12
 
 ### Changed
@@ -128,7 +126,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Reviewed and deliberately not adopted: alpha.2's `appendPluginRecord`.** It is the first host-side record writer a plugin could use (`appendPluginRecord(session, 'plugin:<name>/*', data)`, self-stamping `ignorable`), but the host's own `packages/core/session/README.md` states that plugins outside the repository must not call it, and the mandatory `plugin:` prefix cannot express this package's declared `memory/added|updated|removed|recalled|snapshot` vocabulary. The once-per-process gate warning in `index.mjs` now names that writer, so the next reader does not conclude the host has no writer at all. Two further non-changes are deliberate: the memory snapshot stays a **`systemPrompt` section** rather than moving to a `PromptContext` — contexts are re-read at every admission refresh (`refreshContext`), which would forfeit the once-per-session freeze — and the loop's removal of the `{{cwd}}` prompt variable cannot bite this package, whose snapshot text resolves no prompt variables and whose `session.header.cwd` read is the sanctioned "original project identity" use.
 - Verified on the new line: `npm test` **201/201** (including `composition.test.mjs`, which drives the real vendored Loader through the Include builtin), `npm run typecheck:ci` (published alpha.2 types), `npm run check:coverage`, `npm run verify:artifacts`, `npm run verify:self-contained`, `npm run check:readmes`, `npm run check:lockfile` and `npm run test:conformance` (22/22). Documentation, pins and one console warning string; no behavioural change.
 
-
 ## [0.5.24] - 2026-10-12
 
 ### Changed
@@ -137,7 +134,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Credits [@alex-debap](https://github.com/alex-debap) in the Contributors section of all five READMEs, for work that starts at the 0.1.0 conception stage: the seam-not-warehouse thesis, the structurally unbypassable approval gate, the audit guarantee rebuildable from the approval pair plus the plugin audit table, the bounded layered recall model, local-first zero-credential storage, and the public protocol rehearsal with its adapter registry and conformance suite.
 
   The published tarball differs from 0.5.23 in `README*`, `CHANGELOG.md` and `package.json` only.
-
 
 ## [0.5.23] - 2026-10-10
 
@@ -150,15 +146,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both frames are that plugin's own output — the card is generated by running its
   code over its own fixture, not drawn by hand.
 
-
 ## [0.5.22] - 2026-10-05
 
 ### Changed
 
 - Correct the release date in the previous section, which was stamped with the literal string `undefined` by the release stamper. No content or behaviour change; the version is bumped only because npm will not republish an existing version.
-
-
-## [Unreleased]
 
 ## [0.5.21] - 2026-10-05
 
@@ -181,6 +173,7 @@ Adds the versioned five-language **interoperability declaration** to the READMEs
 - Host pins move to `0.1.7-rc.2`; re-verified against that host line. Every `@deepseek-ai/dsh-*` dev/test dependency now pins `0.1.7-rc.2`, the `dshWorkshop.compatibility.dshVersions` timeline appends `0.1.7-rc.2`, and the compatibility baseline in every README records the `dsh-v0.1.7-rc.2` host. The declared host ranges (`engines.dsh` and the `peerDependencies` union) are deliberately **unchanged** — they already admit `0.1.7-rc.2`, and a range is what the manifest accepts, not what has been tested.
 
 ## [0.5.17] - 2026-09-24
+
 ### Changed
 
 - Move the `@deepseek-ai/dsh-*` pins from `0.1.7-alpha.2` to `0.1.7-rc.1` and re-verify against that host line. `dshWorkshop.compatibility.dshVersions` records `0.1.7-rc.1` alongside the earlier lines, the five READMEs name `dsh-v0.1.7-rc.1`, and the compat workflow installs the `0.1.7-rc.1` host (`@deepseek-ai/dsh`, `dsh-base`, `dsh-headless`). The declared peer ranges and `engines.dsh` are deliberately **unchanged**: the existing four-clause union already admits `0.1.7-rc.1`, and the family convention keeps the declared range wider than the verified line. `0.1.7-rc.1` carries no plugin-facing seam change over `0.1.7-alpha.2` — the host's core packages differ only in their version fields — so no source or test expectation had to change. `pnpm-workspace.yaml` is deliberately unchanged: its `minimumReleaseAgeExclude` rows are a version-exception list rather than pins, and its `overrides` rows pin `cordis`/`cosmokit`/`schemastery`, not the host line.
@@ -192,7 +185,6 @@ Adds the versioned five-language **interoperability declaration** to the READMEs
 - **Re-verified against the `0.1.7-alpha.2` host; the `@deepseek-ai/dsh-*` host pins move to `0.1.7-alpha.2`.** The `alpha.2` wave removes nothing this plugin consumes: the published type surface of every host package it resolves is either byte-identical to `0.1.7-alpha.1` (`@deepseek-ai/cordis` `4.0.3`≡`4.0.4`, `@deepseek-ai/schemastery` `3.18.3`≡`3.18.4`) or strictly additive (`ToolDefinition.projectContent?`, `ClientModuleLoader.importError()`, six added `dsh-client-locale` keys). The wave's only removals are internals no plugin in this family references — `dsh-subprocess-local` privates and its non-entry `bindManagedProcess`, `dsh-client-web` `assertEntriesActive`, `dsh-app-boot`'s `unhandledRejection` event, `dsh-client-ui-plugin-manager` `apply()`, a refined `dsh-client-ui-primitives` `CodeBlock` signature, and the `diff.files.one`/`diff.files.other` locale key pair. Both rulers therefore stay green on the moved pin: `typecheck` against the checkout, `typecheck:ci` against the published `0.1.7-alpha.2` faces.
 - The declared host range is deliberately **unchanged**. It already admits `0.1.7-alpha.2` (`0.1.7-alpha.2` satisfies the `>=0.1.7-0 <0.2.0` clause), and the family convention keeps peer ranges wider than the verified line rather than narrowing them to it; a range is what the manifest accepts, not what has been tested.
 - Repo documentation (`AGENTS.md`), the workspace graph pin (`pnpm-workspace.yaml`) and the published-line workflow pins move with the manifest, so no file still claims the previous line.
-
 
 ## [0.5.15] - 2026-09-22
 
@@ -224,6 +216,7 @@ Adds the versioned five-language **interoperability declaration** to the READMEs
 ### Changed
 
 - The release workflow now publishes through **npm trusted publishing** (OIDC) instead of the long-lived `NPM_TOKEN` secret: `setup-node` no longer sets `registry-url` (its empty `_authToken` line made the registry answer 404 on PUT), npm is upgraded to >= 11.5.1 before publishing, and the "NPM_TOKEN is not set -> skip" guard is gone so a missing publisher cannot turn a release into a silent no-op.
+
 ## [0.5.13] - 2026-09-18
 
 ### Added
@@ -251,8 +244,6 @@ Adds the versioned five-language **interoperability declaration** to the READMEs
 
 ## [0.5.11] - 2026-09-10
 
-
-
 ### Changed
 
 - Pin the `@deepseek-ai/dsh-*` dev/test dependencies to the published `0.1.5-rc.1` line and record `0.1.5-rc.1` in `dshWorkshop.compatibility.dshVersions`; the monthly Compat workflow now runs against `0.1.5-rc.1`. The peer range `>=0.1.2-rc.1 <0.2.0 || >=0.1.5-alpha.1 <0.2.0` is unchanged, so no supported host line is dropped.
@@ -278,13 +269,11 @@ Adds the versioned five-language **interoperability declaration** to the READMEs
 
 - Repair GBK mojibake in historical CHANGELOG entries: em dashes, arrows, comparison signs, the multiplication sign, a mangled emoji (U+9983 U+E765), and the mangled Chinese appendix label (U+6D93 U+E15F U+6783) are restored to the clean pre-corruption text; no behavior change.
 
-
 ## [0.5.8] - 2026-09-07
 
 ### Docs
 
 - Fix the DSH plugin badge URL: shields.io rejects the four-segment static badge form with "404 badge not found"; the label now uses the documented double-dash form (`dsh--plugin`), rendering identically; no behavior change.
-
 
 ## [0.5.7] - 2026-09-07
 
@@ -301,7 +290,6 @@ Adds the versioned five-language **interoperability declaration** to the READMEs
 ### Docs
 
 - Refresh the five-language README support-version wording: the verified GitHub tag `dsh-v0.1.3-alpha.1` now leads the compatibility claim, while npm `0.1.2-rc.1` stays the published dependency-pin line (peers `>=0.1.2-rc.1 <0.2.0`); no behavior change.
-
 
 ## [0.5.5] - 2026-09-04
 
