@@ -4,11 +4,13 @@
 
 ### Added
 
-- **Unattended writes (opt-in) and approval-posture diagnostics.** New `Config.unattendedWrites` (default `false`) self-approves memory writes at the plugin layer (auto→allow, off→reject, ask→fail closed) without the approval seam, for `ApprovalPolicy=never` / headless runs where no approval prompt can appear. When the session's approval posture is `never` and unattended writes are off, the write now fails with a `WRITE_DENIED` message that names the cause and the exact remedy (`unattendedWrites: true` or the `auto` permission preset) instead of a generic `rejected`. The decision lives in `lib/gate.mjs` (`decideUnattendedWrite`) inside `MemoryProtocolCore`; `writePolicy` still wins, and every unattended write is audited (`unattended-writes-enabled` on enable).
+- **Unattended writes (opt-in) and approval-posture diagnostics.** New `Config.unattendedWrites` (default `false`) self-approves memory writes at the plugin layer (auto→allow, off→reject, ask→fail closed) without the approval seam, for `ApprovalPolicy=never` / headless runs where no approval prompt can appear. When the session's approval posture is `never` and unattended writes are off, the write now fails with a `WRITE_DENIED` message that names the cause and the exact remedy (`unattendedWrites: true` or the `auto` permission preset) instead of a generic `rejected`. The decision lives in `lib/gate.mjs` (`decideUnattendedWrite`) inside `MemoryProtocolCore`; `writePolicy` still wins, every unattended write is audited (`unattended-writes-enabled` on enable), and SEC-2 content inspection still fails closed on instruction-injection/secret shapes (no human available to escalate to).
+- **多词查询匹配（检索升级）。** 新增零依赖 `lib/query.mjs`（`tokenizeQuery` / `countOccurrences` / `matchQuery` / `scoreEntry`）。`store.queryEntries` 与 `SubstringRetriever` 对多词查询改为「全部词项出现（AND，顺序无关）+ 词频/短语相关性排序」，修多词短语词序不同或词不紧邻时的失手；单词/空/纯标点查询仍走原大小写不敏感子串语义（零回归）。CJK 连续段整体作一个词项（避免逐字切分噪声）。不用 FTS5 的理由见 ARCHITECTURE 决策 10 / 18。
 
 ### Changed
 
 - **Documented the new `unattendedWrites` key** in all five READMEs and added ARCHITECTURE decision 17 explaining the opt-in posture and why the `never`-diagnostic layer is safe to merge independently of the self-approval behaviour.
+- `memory` 工具与 `memory_recall` 的 `query` 语义文案（中英）更新：单词=子串；多词=全部出现、顺序无关。
 
 ## [0.5.39] - 2026-12-13
 
