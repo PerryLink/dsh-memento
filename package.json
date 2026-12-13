@@ -1,7 +1,7 @@
 {
   "name": "dsh-memento",
   "description": "Bounded, layered, approval-gated, auditable cross-session memory for DeepSeek Harness — a capability seam (ctx.memory service + local SQLite provider + memory tool + frozen snapshot injection), not another memory warehouse",
-  "version": "0.5.37",
+  "version": "0.5.38",
   "contributors": [
     {
       "name": "Niuniu-Sir",
@@ -39,10 +39,10 @@
     "client",
     "cordis.patch.yml",
     "README.md",
-    "README.en.md",
-    "README.es.md",
-    "README.pt.md",
-    "README.hi.md",
+    "README-en.md",
+    "README-es.md",
+    "README-pt.md",
+    "README-hi.md",
     "ARCHITECTURE.md",
     "CHANGELOG.md",
     "LICENSE",
