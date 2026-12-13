@@ -31,7 +31,7 @@ export type MemoryScope = 'user-global' | 'workspace'
 
 export type MemoryWritePolicy = 'ask' | 'auto' | 'off'
 
-export type MemoryAction = 'add' | 'replace' | 'remove' | 'consolidate' | 'query' | 'seed'
+export type MemoryAction = 'add' | 'replace' | 'remove' | 'consolidate' | 'query' | 'propose' | 'seed'
 
 /** 落盘条目（审计/会话事件的载荷形状）。 */
 export interface MemoryEntry {

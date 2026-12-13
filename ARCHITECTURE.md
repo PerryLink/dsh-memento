@@ -251,3 +251,18 @@ NFKC+lower），`scoreEntry` 要求所有词项出现（AND，顺序无关）并
 curator，又让「改什么」永远过审批与预算门——不引入任何静默/自动改写，符合 `lib/budget.mjs`
 「写满必须报错、绝不静默截断、绝不自动压缩」。自动/定时触发留给 PR3（proposals 与原生压缩
 解耦）的作业调度，且同样只产出计划、执行仍受控。
+
+### 20. 手动/程序化提案捕获（memory propose + /memory proposals capture）
+
+原生 auto-capture 只从 `compaction/summary` + `compaction/end` 会话事件产生 `compaction-summary`
+提案；在 billion-context 等**禁用原生压缩**的环境里这条路径永不触发，提案机制形同虚设。本决策增加
+与压缩解耦的手动/程序化入口：
+
+- **模块级 `capturePendingProposal(store, proposalsConfig, input)`**：`kind: "manual"`、`sessionId: null`
+  （NULL 在 `UNIQUE(session_id,kind)` 里互不相等 → 同 kind 可多条），按 `maxChars` 截断，落审计
+  `action:"proposal" outcome:"pending"`。与 auto-capture 的静默丢弃相反：`enabled:false` / 空文本 /
+  队列满都**响亮抛 `InvalidInputError`**（失败要大声）。
+- **两个消费面**：(a) `memory` 工具新增 `propose` 动作（track 默认 `agent`、scope 默认 `workspace`）——
+  agent 或定时任务在 bili 下可直接排队提案；(b) `/memory proposals capture <text>` 人工入口。
+- **审批门不变**：提案不是写；仍须 `/memory proposals approve <id>` 或面板审批，经既有审批 seam 才落盘。
+- **解耦而非替换**：原生压缩存在时 auto-capture 照旧；本改动只是补上不依赖它的路径。
