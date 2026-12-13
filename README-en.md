@@ -7,7 +7,7 @@
 
 # dsh-memento
 
-Current version `0.5.38`.
+Current version `0.5.39`.
 
 **Remember across sessions — with every write behind an approval gate and an audit trail.**
 
@@ -132,9 +132,9 @@ Two tracks × two layers × per-agent key: a `user` track (facts about the user)
 
 ### Examples
 
-![dsh-memento: real terminal run](https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-demo.gif)
+![dsh-memento: illustrative terminal-output render](https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-demo.gif)
 
-*Animated replay of a real run recorded in this repository.*
+*Illustrative mockup: animated frames rendered from the real command output in this repository (not a screenshot).*
 
 #### Detailed example
 

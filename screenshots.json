@@ -3,12 +3,14 @@
     "path": "docs/assets/dsh-memento-hero.png",
     "kind": "hero",
     "alt": "dsh-memento terminal output",
-    "caption": "Real dsh-memento test run; test suite green."
+    "caption": "Illustrative mockup: rendered from dsh-memento test run; test suite green.",
+    "illustrative": true
   },
   {
     "path": "docs/assets/dsh-memento-demo.gif",
     "kind": "demo",
     "alt": "Animated dsh-memento terminal session",
-    "caption": "The same run, assembled line by line."
+    "caption": "Illustrative mockup: The same run, assembled line by line.",
+    "illustrative": true
   }
 ]
