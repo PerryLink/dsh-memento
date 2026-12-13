@@ -1,13 +1,12 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-zh-dark.webp">
-  <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-zh-light.webp" width="100%" alt="dsh-memento：跨会话记忆接缝——写入经审批门落进本地 SQLite，两轨两层各有硬字符预算（user 2000 / agent 4000），下次会话把冻结快照注入 systemPrompt，审计由审批对、审计表与快照行组成">
-</picture>
+<a href="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-real.png"><img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-real.png" width="100%" alt="真实截图：DeepSeek Harness Web UI 中 dsh-memento 自挂的 Memory 抽屉——五条由真实 /memory 命令写入的条目分属 user/workspace、agent/workspace、agent/user-global、user/user-global 四层，右侧是各层字符预算条与审计尾部"></a>
+
+*真实截图（2026-12-13，DeepSeek Harness `dsh-v0.3.0-rc.1` Web UI，1440×900）：dsh-memento 自挂的 Memory 抽屉，五条条目由真实 `/memory` 命令经审批门写入（writePolicy auto 下 command 来源自动放行），右侧是真实的分层字符用量与审计尾部。采集命令、选择器与断言见 <a href="capture.json">capture.json</a>；同一 Web UI 的设置页真实截图见 [`docs/assets/dsh-memento-settings-real.png`](https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-settings-real.png)（该宿主构建下配置表单报只读，见 capture.json 的 blockedSurfaces）；此前的双主题示意 hero webp 仍保留在 `docs/assets/`，不再被 README 引用。*
 
 # dsh-memento
 
-当前版本 `0.5.40`。
+当前版本 `0.5.41`。
 
 **让模型跨会话记住该记的事，同时每一次写入都过审批门、留审计痕。**
 

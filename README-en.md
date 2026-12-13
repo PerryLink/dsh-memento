@@ -1,13 +1,12 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-en-dark.webp">
-  <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-en-light.webp" width="100%" alt="dsh-memento: a cross-session memory seam — gated writes land in a local SQLite store, each of the two tracks and two layers has a hard character budget (user 2000 / agent 4000), the next session freezes the snapshot into systemPrompt, and the audit chain is the approval pair, the audit table and the snapshot row">
-</picture>
+<a href="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-real.png"><img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-real.png" width="100%" alt="Real screenshot: the dsh-memento Memory drawer in the DeepSeek Harness Web UI — five entries written by real /memory commands, grouped by user/workspace, agent/workspace, agent/user-global and user/user-global, with the per-layer character budget bars and the audit tail"></a>
+
+*Real capture (2026-12-13, DeepSeek Harness `dsh-v0.3.0-rc.1` Web UI at 1440x900): the plugin's floating Memory drawer, with five entries written by real `/memory` commands through the approval gate (writePolicy auto let the trusted command source through), the real per-layer character usage and the audit tail. Capture command, selectors and assertions are in <a href="capture.json">capture.json</a>; a real screenshot of the same Web UI's settings section is [`docs/assets/dsh-memento-settings-real.png`](https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-settings-real.png) (the config form reports read-only on this host build — see capture.json#blockedSurfaces); the previous dual-theme illustrative hero webp files remain archived under `docs/assets/` and are no longer referenced by the READMEs.*
 
 # dsh-memento
 
-Current version `0.5.40`.
+Current version `0.5.41`.
 
 **Remember across sessions — with every write behind an approval gate and an audit trail.**
 

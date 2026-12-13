@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.5.41] - 2026-12-13
+
+### Changed
+
+- **Real screenshot hero.** The five READMEs now show `docs/assets/dsh-memento-hero-real.png` — a real 1440×900 screenshot of the plugin's floating Memory drawer in the DeepSeek Harness `dsh-v0.3.0-rc.1` Web UI (2026-12-13), with five entries written by real `/memory` commands, the per-layer budget bars and the audit tail; the same capture also ships a real settings-section screenshot (`docs/assets/dsh-memento-settings-real.png`). `capture.json`/`screenshots.json` switch to `"real": true` and record the capture command, selectors, assertions and the read-only settings surface; the previous dual-theme webp banners remain archived in `docs/assets/` as illustrative mockups. No code/API change.
+
 ## [0.5.40] - 2026-12-13
 
 ### Added

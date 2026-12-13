@@ -1,9 +1,8 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-en-dark.webp">
-  <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-en-light.webp" width="100%" alt="dsh-memento: costura de memória entre sessões — as escritas passam pela porta de aprovação e chegam a um SQLite local; cada trilha e cada camada têm um orçamento rígido de caracteres (user 2000 / agent 4000); a sessão seguinte injeta um instantâneo congelado no systemPrompt e a auditoria é o par de aprovação, a tabela de auditoria e a linha do instantâneo">
-</picture>
+<a href="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-real.png"><img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-real.png" width="100%" alt="Captura real: o painel flutuante Memory do dsh-memento na Web UI do DeepSeek Harness — cinco entradas escritas por comandos /memory reais, agrupadas por user/workspace, agent/workspace, agent/user-global e user/user-global, com as barras de orçamento por camada e a cauda de auditoria"></a>
+
+*Captura real (2026-12-13, Web UI do DeepSeek Harness `dsh-v0.3.0-rc.1` em 1440x900): o painel flutuante Memory do plugin, com cinco entradas escritas por comandos `/memory` reais através da porta de aprovação (writePolicy auto deixou passar a fonte command confiável), o uso real de caracteres por camada e a cauda de auditoria. O comando de captura, os seletores e as asserções estão em <a href="capture.json">capture.json</a>; há uma captura real da seção de configurações em [`docs/assets/dsh-memento-settings-real.png`](https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-settings-real.png) (o formulário de configuração aparece como somente leitura nesta build do host; veja capture.json#blockedSurfaces); os banners ilustrativos anteriores ficam arquivados em `docs/assets/` e não são mais referenciados nos READMEs.*
 
 # dsh-memento
 

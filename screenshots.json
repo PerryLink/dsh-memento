@@ -1,10 +1,32 @@
 [
   {
-    "path": "docs/assets/dsh-memento-hero.png",
+    "path": "docs/assets/dsh-memento-hero-real.png",
     "kind": "hero",
-    "alt": "dsh-memento terminal output",
-    "caption": "Illustrative mockup: rendered from dsh-memento test run; test suite green.",
-    "illustrative": true
+    "real": true,
+    "capturedAt": "2026-12-13",
+    "dshVersion": "dsh-v0.3.0-rc.1",
+    "alt": "Real screenshot: the dsh-memento floating memory drawer in the DeepSeek Harness Web UI — five real entries grouped by user/workspace, agent/workspace, agent/user-global and user/user-global, real per-layer budget bars and the recent audit tail, over a transcript of real /memory commands",
+    "caption": "Real screenshot: DeepSeek Harness dsh-v0.3.0-rc.1 Web UI → floating Memory drawer, with five entries written by real /memory commands, the per-layer character budgets and the gate's audit tail.",
+    "assertions": [
+      "Drawer opens from #mem-open and renders #dsh-memento-panel / #mem-drawer",
+      "Five entries across four layer groups, each command · agent standard",
+      "Budget bars: 193/2000, 74/2000, 76/4000, 79/4000",
+      "Recent audit shows five allowed-once add rows plus recalled/snapshot rows"
+    ]
+  },
+  {
+    "path": "docs/assets/dsh-memento-settings-real.png",
+    "kind": "settings",
+    "real": true,
+    "capturedAt": "2026-12-13",
+    "dshVersion": "dsh-v0.3.0-rc.1",
+    "alt": "Real screenshot: the dsh-memento section in the DeepSeek Harness Settings dialog — title, description and the Discard/Save controls; this host build reports the config form as read-only",
+    "caption": "Real screenshot: DeepSeek Harness dsh-v0.3.0-rc.1 Web UI → Settings → dsh-memento. The section shell, title and description render; the host reported the config form as read-only in this capture profile.",
+    "assertions": [
+      "Settings dialog visible with dsh-memento nav active",
+      "Section title reads 'dsh-memento memory' with the shipped description",
+      "Discard and Save controls render; field rows are absent (config form unavailable)"
+    ]
   },
   {
     "path": "docs/assets/dsh-memento-demo.gif",

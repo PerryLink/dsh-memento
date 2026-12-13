@@ -1,9 +1,8 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-en-dark.webp">
-  <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-en-light.webp" width="100%" alt="dsh-memento: costura de memoria entre sesiones — las escrituras pasan por la puerta de aprobación y llegan a un SQLite local; cada pista y cada capa tienen un presupuesto estricto de caracteres (user 2000 / agent 4000); la sesión siguiente inyecta una instantánea congelada en systemPrompt y la auditoría la forman el par de aprobación, la tabla de auditoría y la fila de la instantánea">
-</picture>
+<a href="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-real.png"><img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-real.png" width="100%" alt="Captura real: el panel flotante Memory de dsh-memento en la Web UI de DeepSeek Harness — cinco entradas escritas por comandos /memory reales, agrupadas por user/workspace, agent/workspace, agent/user-global y user/user-global, con las barras de presupuesto por capa y la cola de auditoría"></a>
+
+*Captura real (2026-12-13, Web UI de DeepSeek Harness `dsh-v0.3.0-rc.1` a 1440x900): el panel flotante Memory del plugin, con cinco entradas escritas por comandos `/memory` reales a través de la puerta de aprobación (writePolicy auto dejó pasar la fuente command de confianza), el uso real de caracteres por capa y la cola de auditoría. El comando de captura, los selectores y las aserciones están en <a href="capture.json">capture.json</a>; hay una captura real de la sección de ajustes en [`docs/assets/dsh-memento-settings-real.png`](https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-settings-real.png) (el formulario de configuración aparece como solo lectura en esta compilación del host; véase capture.json#blockedSurfaces); los banners ilustrativos anteriores quedan archivados en `docs/assets/` y ya no se referencian en los README.*
 
 # dsh-memento
 

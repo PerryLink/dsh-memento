@@ -1,18 +1,72 @@
 {
   "schema": "dsh-capture/v1",
   "repository": "dsh-memento",
-  "storyboard": [
-    "$ pnpm test"
+  "kind": "real-screenshot",
+  "real": true,
+  "capturedAt": "2026-12-13",
+  "dshVersion": "dsh-v0.3.0-rc.1",
+  "surface": "web panel drawer (self-mounted DOM, #dsh-memento-panel / #mem-drawer) and Settings -> dsh-memento (settings.section)",
+  "command": [
+    "DSH_HOME=$(mktemp -d /tmp/asset-b3a-mm-XXXX) dsh plugin --profile web add <path-to-this-checkout>",
+    "DSH_HOME=<the-same-temp-dir> dsh web --no-open --port 3152",
+    "node capture.mjs  # Playwright Chromium 1440x900 --no-sandbox, token URL parsed from the start log and never recorded"
   ],
-  "commands": [
-    "pnpm test"
-  ],
-  "renderer": "plugins/_archive/growth/2026-10-17/asset-tools/render.mjs",
-  "size": {
-    "hero": "1280x720",
-    "gif": "960x540",
-    "gifSeconds": 4
+  "environment": {
+    "dsh": "DeepSeek Harness 0.3.0-rc.1 local build (web UI footer: 0.3.0-rc.1-bb6cdc3-dirty)",
+    "home": "isolated temporary DSH_HOME; the host profile and user session data were not touched",
+    "workspace": "a throwaway directory under /tmp used as the workspace layer",
+    "browser": "Chromium 149 / Playwright 1.61.1, headless, --no-sandbox",
+    "viewport": "1440x900, deviceScaleFactor 1",
+    "theme": "light (default)"
   },
-  "illustrative": true,
-  "illustrativeNote": "Images are illustrative mockups rendered from real command output, not screenshots."
+  "dataProvenance": "Every memory row in the screenshot was written by the real /memory command surface (writePolicy auto in this capture profile, so the command source was auto-approved by the shipped gate and each write left its audit row). Only the single ordinary chat turn that opens the session was answered by a local keyless fixture model route installed only in the capture profile; its text is fixture text, not a real DeepSeek response.",
+  "storyboard": [
+    "goto the tokenized web URL and dismiss the first-run Preview Notice (Continue)",
+    "open a session in the throwaway workspace",
+    "send one ordinary turn (fixture model route) so the session exists",
+    "run real /memory commands: /memory budgets, five /memory add calls covering user/agent x user-global/workspace, then /memory list",
+    "open the floating Memory drawer (#mem-open -> #mem-drawer) and capture it over the transcript",
+    "open Settings via the account menu -> nav row dsh-memento and capture the settings section"
+  ],
+  "selectors": {
+    "floatingButton": "#mem-open",
+    "drawer": "#mem-drawer",
+    "panelRoot": "#dsh-memento-panel",
+    "drawerEntries": "#mem-drawer .mem-entry",
+    "drawerGroups": "#mem-drawer .mem-group",
+    "drawerBudgetBars": "#mem-drawer .mem-bar",
+    "drawerAudit": "#mem-drawer .mem-audit",
+    "settingsDialog": "[role=\"dialog\"][data-shortcut-modal=\"settings\"]",
+    "settingsNav": "[role=\"dialog\"][data-shortcut-modal=\"settings\"] nav button",
+    "mementoNav": "settingsNav button:has-text(\"dsh-memento\")",
+    "settingsSection": ".memsec"
+  },
+  "assertions": [
+    "the floating drawer opens from #mem-open and renders the plugin's real read-only panel (#dsh-memento-panel / #mem-drawer)",
+    "the drawer lists five entries in four layer groups: user/workspace (1), agent/workspace (1), agent/user-global (1), user/user-global (2), each tagged command · agent standard with its write timestamp",
+    "the budget bars read user/user-global 193/2000, user/workspace 74/2000, agent/user-global 76/4000, agent/workspace 79/4000 — the real per-track/per-layer character usage",
+    "the Recent audit tail lists the five add rows as allowed-once (via write gate) · command, plus real recalled and snapshot rows",
+    "the transcript behind the drawer shows the real /memory list output for the same five entries",
+    "Settings -> dsh-memento nav row is active and the section renders its title 'dsh-memento memory' with the shipped description and Discard/Save controls"
+  ],
+  "blockedSurfaces": [
+    "settings.section config controls: on this host build the config card reports 'Read-only (settings service unavailable)' — the client's configForms handle for the memento profile entry has no served namespace, so the field rows, budget editors and policy selects do not render. The card itself, its title/description and its real controls shell were captured (docs/assets/dsh-memento-settings-real.png); no field values are claimed.",
+    "approval dialog: writes were auto-approved by the capture profile's writePolicy:auto, so the human approval prompt was not exercised."
+  ],
+  "assets": {
+    "hero": "docs/assets/dsh-memento-hero-real.png",
+    "heroSurface": "web panel drawer (#dsh-memento-panel / #mem-drawer)",
+    "heroSize": "1440x900",
+    "heroBytes": 175976,
+    "settingsScreenshot": "docs/assets/dsh-memento-settings-real.png",
+    "settingsScreenshotSize": "1440x900",
+    "superseded": [
+      "docs/assets/dsh-memento-hero-en-light.webp",
+      "docs/assets/dsh-memento-hero-en-dark.webp",
+      "docs/assets/dsh-memento-hero-zh-light.webp",
+      "docs/assets/dsh-memento-hero-zh-dark.webp",
+      "docs/assets/dsh-memento-hero.png"
+    ],
+    "note": "The superseded banners are kept in docs/assets/ as archived illustrative mockups and are no longer referenced by the READMEs."
+  }
 }

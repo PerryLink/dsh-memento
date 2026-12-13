@@ -1,9 +1,8 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-en-dark.webp">
-  <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-en-light.webp" width="100%" alt="dsh-memento: सत्रों के पार मेमोरी सीम — लिखावटें अनुमोदन द्वार से गुज़रकर स्थानीय SQLite में जाती हैं; दोनों ट्रैक और दोनों परतों का कठोर वर्ण बजट है (user 2000 / agent 4000); अगला सत्र systemPrompt में फ़्रोज़न स्नैपशॉट डालता है और ऑडिट अनुमोदन जोड़ी, ऑडिट तालिका और स्नैपशॉट पंक्ति से बनता है">
-</picture>
+<a href="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-real.png"><img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-hero-real.png" width="100%" alt="वास्तविक स्क्रीनशॉट: DeepSeek Harness Web UI में dsh-memento का Memory ड्रॉअर — वास्तविक /memory कमांडों से लिखी पाँच प्रविष्टियाँ user/workspace, agent/workspace, agent/user-global और user/user-global में समूहित, प्रति-परत वर्ण बजट बार और ऑडिट टेल के साथ"></a>
+
+*वास्तविक कैप्चर (2026-12-13, DeepSeek Harness `dsh-v0.3.0-rc.1` Web UI, 1440x900): प्लगइन का फ़्लोटिंग Memory ड्रॉअर, वास्तविक `/memory` कमांडों द्वारा अनुमोदन द्वार से लिखी पाँच प्रविष्टियाँ (writePolicy auto ने विश्वसनीय command स्रोत को पास किया), वास्तविक प्रति-परत वर्ण उपयोग और ऑडिट टेल। कैप्चर कमांड, चयनकर्ता और अभिकथन <a href="capture.json">capture.json</a> में हैं; उसी Web UI के सेटिंग्स अनुभाग का वास्तविक स्क्रीनशॉट [`docs/assets/dsh-memento-settings-real.png`](https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-settings-real.png) है (इस होस्ट बिल्ड में कॉन्फ़िग फ़ॉर्म केवल-पढ़ने योग्य है — capture.json#blockedSurfaces देखें); पुराने दोहरे-थीम वाले इलस्ट्रेटिव hero webp `docs/assets/` में संग्रहित हैं और README में उनका संदर्भ नहीं है।*
 
 # dsh-memento
 
