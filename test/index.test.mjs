@@ -434,6 +434,21 @@ test('隔离：写定位 = 会话可见集——跨 agent / 跨工作区零命�
   assert.equal(shared.entry.text, '共享偏好')
 })
 
+test('隔离：同子串存在于其他工作区时不阻断本工作区的 replace/remove', async (t) => {
+  const mounted = mount({ writePolicy: 'auto' })
+  t.after(() => teardown(mounted))
+  const service = mounted.mock.services.get('memory')
+  const alpha = makeAgent(makeSession({ id: 'alpha-same', cwd: 'C:\\work\\proj-a', agentPreset: 'alpha' }))
+  const elsewhere = makeAgent(makeSession({ id: 'alpha-other', cwd: 'C:\\work\\proj-b', agentPreset: 'alpha' }))
+  await service.add({ track: 'agent', scope: 'workspace', text: '共同短语 A版' }, { agent: alpha })
+  await service.add({ track: 'agent', scope: 'workspace', text: '共同短语 B版' }, { agent: elsewhere })
+  const replaced = await service.replace({ track: 'agent', scope: 'workspace', match: '共同短语', text: '共同短语 A新版' }, { agent: alpha })
+  assert.equal(replaced.entry.text, '共同短语 A新版')
+  const removed = await service.remove({ track: 'agent', scope: 'workspace', match: '共同短语 A新版' }, { agent: alpha })
+  assert.equal(removed.entry.text, '共同短语 A新版')
+  assert.ok(service.store.listEntries().some((entry) => entry.text === '共同短语 B版'), 'other workspace entry untouched')
+})
+
 test('读过滤：会话内 query 按 agentKey 可见集过滤（共享 + 本 agent）；管理面不过滤', async (t) => {
   const mounted = mount({ writePolicy: 'auto' })
   t.after(() => teardown(mounted))

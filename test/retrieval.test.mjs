@@ -68,7 +68,8 @@ test('VectorRetriever：按余弦相似度召回（伪嵌入 token 重叠）', (
     entry('l', 'favorite drink is lapsang souchong'),
   ]
   const ranked = retriever.retrieve('tea lapsang', entries)
-  assert.deepEqual(ranked.map((e) => e.id), ['l', 'q'])
+  assert.deepEqual(ranked.map((e) => e.id), ['l'])
+  assert.deepEqual(retriever.retrieve('zebra', entries), [], 'zero-similarity entries are not hits')
 })
 
 test('VectorRetriever：空候选直接返回空；缺 embedding 响亮失败', () => {
@@ -161,7 +162,7 @@ test('memory_recall：vector=true 语义召回（无精确子串仍命中 token 
   const tool = mounted.mock.tools.find((t) => t.name === 'memory_recall')
   const result = await tool.execute({ query: 'tea lapsang' }, makeExec({ agent: makeAgent(session) }))
   assert.equal(result.ok, true)
-  assert.ok(result.memory.total >= 1, '语义召回命中 token 重叠条目')
+  assert.equal(result.memory.total, 1, '语义召回只计 token 重叠条目')
   assert.equal(result.memory.entries[0].text, 'favorite drink is lapsang souchong')
 })
 

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.42] - 2026-12-15
+
 - **Read-path isolation: `memory action=query` is scoped by workspace key.** Session-facing reads (`memory` tool and `memory_recall`) now pass both `agentKey` and `workspaceKey`; the provider accepts an optional `workspaceKey` filter with the snapshot visibility rules (`user-global` always visible, `workspace` only for the session cwd). Management views (panel, `/memory` command) remain unfiltered by design.
 - **Schema migrations are atomic and self-healing.** New-database creation and every migration step run inside one transaction; a consistent pre-migration backup (`VACUUM INTO` → `memory.db.bak-vN`, WAL frames included) is written first. `CREATE TABLE/INDEX IF NOT EXISTS` plus per-column checks make reruns after a partially applied migration idempotent instead of hitting `duplicate column name` → `STORE_CORRUPT`.
 - Marketplace compatibility metadata now declares `0.2.2-rc.5` and `0.2.3-alpha.4`.
