@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.5.43] - 2026-12-15
+
+### Fixed
+
+- Docs/assets: refreshed README hero and flow-v5 assets for 0.5.43.
+- Security, correctness, documentation, and DSH 0.3.x compatibility fixes from the 2026-12-14 audit; peer dependencies and docs aligned to the 0.3 line.
+
 ## [0.5.42] - 2026-12-15
 
 - **Read-path isolation: `memory action=query` is scoped by workspace key.** Session-facing reads (`memory` tool and `memory_recall`) now pass both `agentKey` and `workspaceKey`; the provider accepts an optional `workspaceKey` filter with the snapshot visibility rules (`user-global` always visible, `workspace` only for the session cwd). Management views (panel, `/memory` command) remain unfiltered by design.

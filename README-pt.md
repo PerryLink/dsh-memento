@@ -6,7 +6,7 @@
 
 # dsh-memento
 
-Versão atual `0.5.42`.
+Versão atual `0.5.43`.
 
 **Lembre-se entre sessões — com cada escrita atrás de uma porta de aprovação e de um rastro de auditoria.**
 
