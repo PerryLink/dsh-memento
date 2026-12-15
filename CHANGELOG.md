@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+### Added
+
+- **Dynamic memory context.** `snapshotDelivery` (`system` | `context`), `snapshotRefresh` (`frozen` | `live` | `delta`), `snapshotContextOrder` and `snapshotDeltaMaxChars` make the frozen baseline optional and let `delta` mode append runtime-context changes since the baseline. Opt-in `recall.taskAware` records the current user prompt on `agent/pre-step` and injects bounded, deterministic suggestions for entries not in the baseline (`taskRecallLimit` / `taskRecallMaxChars`); suggestions are marked seen per session, bump recall counts and write a `task-recall` audit row.
+- **Proposal bus and schema v5.** Public `ctx.memory.propose()` plus the Cordis `memory/changed` event; MCP `memory_propose` (opt-in via `DSH_MEMENTO_MCP_PROPOSE=1`, bounded by `DSH_MEMENTO_MCP_MAX_PENDING` / `DSH_MEMENTO_MCP_MAX_CHARS`); proposals now carry `tags`, `action` (`add` | `replace` | `remove`), `targetId` and `targetVersion`, with approval executing the corresponding gated write; opt-in event sources `proposals.sources.goal` / `teamTask` / `workflow` / `feedback`.
+- **Shared and multi-agent scope.** `sharedUserGlobals` writes user/user-global entries to the shared agentKey; `recall.historyScope` (`workspace` | `global`) and `recall.historyAgents` (`all` | `current`) control history recall. Snapshot group headers now show the all-agent total alongside the visible usage when they differ.
+- **Retrieval, IDs and provenance.** Embedding and retrieval providers may be async; `VectorRetriever` caches entry vectors by id/version/text; `retrieval.embeddingId` selects the embedding provider (a late-registered provider takes over immediately and degradation on unregister is automatic). `memory` query supports `tags` and `id`; `replace`/`remove` support `id` + `expectedVersion` and return `VERSION_CONFLICT`; query/recall expose `version` and `sessionId`; `includeId` renders IDs/versions on demand. Optional real provider helper: `dsh-memento/embedding-openai` (OpenAI-compatible and Ollama response shapes; credentials resolved by the companion, never stored in memento config).
+- **Optional JSON backend.** `storageBackend: 'json'` persists entries/proposals/audit as one JSON document while keeping SQLite query/transaction/version semantics in memory; `dbPath` defaults to `$DSH_HOME/dsh-memento/memory.json`; MCP can search it read-only and queue proposals on it.
+- **Client lifecycle and readiness.** The floating panel is mounted through the `shell.overlay` slot with lifecycle cleanup (no permanent `document.body` node or window listeners), uses DSH theme tokens, resolves `/api/memento/*` relative to `document.baseURI`, waits for late settings services and exposes the new config fields. Tool `memory_recall`/`memory` output schemas remain strict.
+
+### Changed
+
+- Compatibility metadata and dev pins move to DSH `0.3.0-rc.2`; engine/peer ranges stay append-only. Five-language READMEs, protocol docs, and `docs/compatibility.md` are updated.
+- JSON store schema v5 adds proposal tags/action/target columns; SQLite migration is idempotent and preserves existing rows with `action='add'`.
+
+### Fixed
+
+- Manual/programmatic proposals now carry the current workspace/agent scope; `memory action=propose` and `/memory proposals capture` share the same public service path.
+- Client settings focus/read-only races are eliminated by re-resolving settings services; panel fetches work under a mount prefix.
+
 ## [0.5.43] - 2026-12-15
 
 ### Fixed

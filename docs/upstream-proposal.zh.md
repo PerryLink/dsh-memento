@@ -59,3 +59,10 @@ Claude Code / Codex / OpenCode / Hermes 各自封闭记忆形态之间不存在�
 
 向后兼容：协议是对 dsh-memento 已发布的 0.3.x seam 的规范化与扩展——既有行为全保留；
 `tags`/`version`/适配器都是增量。无论 harness 是否、何时采纳，参考实现都继续作为社区插件安装。
+
+## 与官方 ctx.storage 的关系（实现状态）
+
+`ctx.storageDomain` 集成目前仍是提案，不是已交付行为。参考 Provider 仍使用自己的 Store
+抽象：默认是本地 SQLite，另可选单文档 JSON 后端（`storageBackend: 'json'`）；两者都不挂载到
+`ctx.storageDomain`。已交付的表面仍是 `ctx.memory` + `ctx.memoryAdapters`。可选的 JSON
+后端只解决程序化存储介质的可移植性，不等同于官方 profile 级 storage-domain。

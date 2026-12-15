@@ -9,8 +9,9 @@ name: Compat
 #      loaded; a hang (pending service) hits the 120s timeout and fails, which
 #      is exactly how a missing injected service surfaces.
 #   3. uninstall: the profile install must be fully reversible.
-# The profile job runs a matrix over the two host lines we release-test: npm
-# latest (0.2.2-rc.5) and npm alpha (0.2.3-alpha.4).
+# The profile job runs a matrix over the supported host lines we release-test:
+# the 0.2.x minimum line (0.2.2-rc.5, still inside engines.dsh) and the current
+# 0.3.0 release candidate (0.3.0-rc.2).
 # Platform guard: every assertion here is platform-neutral. Platform-specific
 # behavior (Windows/macOS-only rows) is never asserted on this Linux runner.
 on:
@@ -49,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dsh: ['0.2.2-rc.5', '0.2.3-alpha.4']
+        dsh: ['0.2.2-rc.5', '0.3.0-rc.2']
     steps:
       - uses: actions/checkout@v7
 

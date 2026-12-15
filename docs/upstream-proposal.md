@@ -75,6 +75,12 @@ the harness adopts the protocol.
 
 ## Alignment with official ctx.storage (0.1.5-alpha.1)
 
+> **Implementation status (0.6.0, 2026-12-15):** the shipped reference provider still owns
+> its store abstraction. The optional JSON backend (`storageBackend: 'json'`) is a
+> dsh-memento backend, not a `ctx.storageDomain` mount. The `DomainSpec` /
+> `StorageForms['memory']` design below remains a **proposed** path, not shipped behavior;
+> the delivered surface is still `ctx.memory` + `ctx.memoryAdapters`.
+
 > Status check 2026-09-09, read-only against `origin/master` = `5dda764e`
 > (`0.1.5-alpha.1`). The sections above were written when the official
 > harness had no storage subsystem. That has changed, so this proposal is

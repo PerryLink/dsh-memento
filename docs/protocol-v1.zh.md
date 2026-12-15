@@ -26,7 +26,7 @@
 | 协议 id | `dsh-memory-protocol` |
 | 版本 | `1`（URI 形：`dsh-memory-protocol/v1`） |
 | 条目 schema 版本 | 按条目存储（`version`，从 1 起，每次 `replace` 自增） |
-| 库 schema 版本 | 单调整数（参考实现 `SCHEMA_VERSION = 4`） |
+| 库 schema 版本 | 单调整数（参考实现 `SCHEMA_VERSION = 5`；v5 增加 proposal tags/action/target 列） |
 | 导出信封 | `{plugin: "dsh-memento", schema: "memory-export-v1", …}` |
 
 规则：
@@ -68,8 +68,8 @@
 | 操作 | 输入 | 语义 |
 | --- | --- | --- |
 | `add` | 条目输入 | 插入新条目（新 id、`version` 1）。不按值去重：重复文本合法；整合是调用方的工具。 |
-| `replace` | 唯一子串 `match`、新 `text`、可选 `tags` | 按文本的大小写不敏感唯一子串定位并改写**恰好一条**。id 稳定；`version` 自增；给 `tags` 则更新，否则保留。 |
-| `remove` | 唯一子串 `match` | 删除恰好一条。 |
+| `replace` | `id` 或唯一子串 `match`、可选 `expectedVersion`、新 `text`、可选 `tags` | 改写**恰好一条**。`id` 优先于 `match`；`expectedVersion` 不匹配时以 `VERSION_CONFLICT` 拒绝陈旧版本。id 稳定；`version` 自增；给 `tags` 则更新，否则保留。 |
+| `remove` | `id` 或唯一子串 `match`、可选 `expectedVersion` | 删除恰好一条；同样的 id/version 规则适用。 |
 | `consolidate` | 1..20 个 `matches`、新 `text`、可选 `tags` | 原子删除全部目标并插入一条新条目（`version` 1）——一次审批、一个事务。 |
 | `seed` | 条目输入列表 | 一次审批批量插入；全有或全无（任一条超预算整批拒绝）；每条新 id、`version` 1。 |
 
@@ -78,6 +78,8 @@
 - `replace`/`remove`/`consolidate` 是以唯一子串匹配为键的**条件写**：成功后重跑同一操作会以
   `ENTRY_NOT_FOUND` 失败（匹配已不存在），重试不可能造成双写。零命中 → `ENTRY_NOT_FOUND`；
   多命中 → `AMBIGUOUS_MATCH`（带候选数与文本样例）——调用方必须给更长、唯一的子串。
+- `replace`/`remove` 还接受条目 `id` 与可选 `expectedVersion`（乐观并发）。版本不符以
+  `VERSION_CONFLICT` 失败且不落盘；子串路径若提供 `expectedVersion` 也执行同一版本保护。
 - 权威目标在**审批返回后重新解析**（审批等待期间并发写可能已改库）；最终预算复审与落盘之间
   无 `await`，不存在陈旧写窗口。
 - `consolidate` 在单事务内解析全部目标：任何不匹配整体回滚。
@@ -89,7 +91,7 @@
 ## 4. 读操作
 
 - `query(filter?, opts?)`——子串检索（ASCII 大小写不敏感折叠；对 CJK 正确）。无审批。
-  选项：`track`/`scope`/`text`/`limit`（Provider 硬钳 1000）、`opts.sessionId`（落 `recalled`
+  选项：`track`/`scope`/`text`/`id`/`tags`（需全部命中）/`limit`（Provider 硬钳 1000）、`opts.sessionId`（落 `recalled`
   审计行）、`opts.agentKey`（共享层 + 本 agent 键）、`opts.workspaceKey`（全部 `user-global`
   条目 + 本 cwd 键的 `workspace` 条目）。会话内读必须两个都传；缺省不过滤 = 管理面全量视图。
 - `budgets()`——每轨每层用量报表（`{track, scope, used, limit}` 行）。
@@ -127,6 +129,7 @@
 | `BUDGET_EXCEEDED` | 超预算写或 seed 批次 | `track, scope, used, limit, needed` |
 | `ENTRY_NOT_FOUND` | 零命中匹配 | `track, scope, match` |
 | `AMBIGUOUS_MATCH` | 多命中匹配 | `candidates`, `sample` |
+| `VERSION_CONFLICT` | `expectedVersion` 与当前条目版本不符 | `id`, `expectedVersion`, `actualVersion` |
 | `WRITE_DENIED` | 审批 rejected/cancelled/unavailable | `outcome` |
 | `PROPOSAL_NOT_FOUND` | 对非 pending 提案裁决 | `id` |
 | `STORE_CORRUPT` / `STORE_UNSUPPORTED_VERSION` | 库不可读 / schema 过新 | `path` |

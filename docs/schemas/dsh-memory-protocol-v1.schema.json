@@ -139,6 +139,7 @@
             "BUDGET_EXCEEDED",
             "ENTRY_NOT_FOUND",
             "AMBIGUOUS_MATCH",
+            "VERSION_CONFLICT",
             "WRITE_DENIED",
             "PROPOSAL_NOT_FOUND",
             "STORE_CORRUPT",
@@ -151,7 +152,9 @@
         "outcome": { "type": "string" },
         "usage": { "type": "object" },
         "candidates": { "type": "integer" },
-        "sample": { "type": "array", "items": { "type": "string" } }
+        "sample": { "type": "array", "items": { "type": "string" } },
+        "expectedVersion": { "type": "integer" },
+        "actualVersion": { "type": "integer" }
       }
     }
   },

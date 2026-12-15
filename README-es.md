@@ -6,13 +6,13 @@
 
 # dsh-memento
 
-Versión actual `0.5.43`.
+Versión actual `0.6.0`.
 
 **Recuerda entre sesiones, con cada escritura detrás de una puerta de aprobación y de un rastro de auditoría.**
 
 Una costura tipada `ctx.memory` más un proveedor SQLite local, la herramienta `memory` y la inyección de una instantánea congelada: otros plugins de memoria venden un almacén; este vende la costura, la puerta de aprobación de escritura y una auditoría reconstruible desde el registro de sesión.
 
-Última verificación: DeepSeek Harness `dsh-v0.3.0-rc.1` (2026-12-12).
+Última verificación: DeepSeek Harness `dsh-v0.3.0-rc.2` (2026-12-15).
 
 [Instalar](#instalación-en-tres-pasos) · [Configuración](#configuración) · [FAQ](#faq) · [简体中文](README.md) · [English](README-en.md) · [Español](README-es.md) · [Português](README-pt.md) · [हिन्दी](README-hi.md)
 
@@ -37,15 +37,24 @@ dsh plugin --profile <name> add dsh-memento
 
 <sub>Plugin de la comunidad, no afiliado a DeepSeek. Repositorio canónico: <https://github.com/PerryLink/dsh-memento> (Gitee es un espejo).</sub>
 
+## Novedades de 0.6.0
+
+- **Memoria visible en la sesión.** `snapshotDelivery` elige sección del sistema o runtime context; `snapshotRefresh` admite `frozen`, `live` y `delta` (baseline congelado + cambios en runtime context). `recall.taskAware` activa sugerencias pre-step que excluyen el baseline, con `taskRecallLimit` / `taskRecallMaxChars`.
+- **Bus de propuestas.** `ctx.memory.propose()` público y el evento Cordis `memory/changed`; `memory_propose` MCP opcional; las propuestas llevan `tags`, `action`, `targetId`, `targetVersion` (schema v5); fuentes opcionales `goal` / `teamTask` / `workflow` / `feedback` (`proposals.sources.*`).
+- **Ámbito compartido y multi-agente.** `sharedUserGlobals` comparte escrituras user/user-global entre presets; `recall.historyScope` / `recall.historyAgents` controlan el historial; las cabeceras de snapshot muestran uso visible y global cuando difieren.
+- **Recuperación e IDs.** Contrato de embedding/retrieval asíncrono, caché vectorial por id/version/text, `retrieval.embeddingId`, filtros de tags, escrituras `id` + `expectedVersion` y procedencia version/sessionId. Helper opcional: `dsh-memento/embedding-openai`.
+- **Backend JSON opcional.** `storageBackend: 'json'` guarda un documento JSON y mantiene la semántica SQLite en memoria; MCP también lee y encola propuestas.
+- **Cliente y compatibilidad.** Panel en el slot `shell.overlay` (limpieza de ciclo de vida, theme tokens); ajustes/panel toleran servicios tardíos y URLs con prefijo. Verificado en DSH `0.3.0-rc.2`.
+
 ## Qué es
 
-Escribe algo que merezca recordarse y estará esperando al modelo al inicio de la sesión siguiente — y esa escritura pasó por una puerta de aprobación y dejó una fila de auditoría., `dsh-memento` aporta a DeepSeek Harness una **costura de capacidad**, no otro almacén de memoria: un servicio tipado `ctx.memory`, un proveedor SQLite local (`node:sqlite`, WAL, `0600`, por defecto `$DSH_HOME/dsh-memento/memory.db`) y sus dos consumidores — la herramienta `memory` y una instantánea congelada inyectada en el prompt del sistema. Dos pistas (`user` / `agent`) × dos capas (`user-global` / `workspace`) × clave por `agentPreset`, con presupuestos estrictos de caracteres por pista y por capa; `dsh-memento-mcp` añade una entrada MCP stdio de solo lectura.
+Escribe algo que merezca recordarse y estará esperando al modelo al inicio de la sesión siguiente — y esa escritura pasó por una puerta de aprobación y dejó una fila de auditoría., `dsh-memento` aporta a DeepSeek Harness una **costura de capacidad**, no otro almacén de memoria: un servicio tipado `ctx.memory`, un proveedor SQLite local (`node:sqlite`, WAL, `0600`, por defecto `$DSH_HOME/dsh-memento/memory.db`) y sus dos consumidores — la herramienta `memory` y una instantánea congelada inyectada en el prompt del sistema. Dos pistas (`user` / `agent`) × dos capas (`user-global` / `workspace`) × clave por `agentPreset`, con presupuestos estrictos de caracteres por pista y por capa; `dsh-memento-mcp` añade una entrada MCP stdio de solo lectura por defecto, con propuestas opt-in.
 
 **Véase también.** `dsh-mnemon` es un framework con proveedores alojados mem0/Honcho, fijado a la línea 0.2.1; `@openviking/dsh-memory-plugin` es un ejemplo de Volcengine sin `dsh` engine declarado; `dsh-plugin-memory` es el más cercano en especie y no tiene procedencia. `dsh-memento` es la costura SQLite local con puerta de aprobación y auditoría, no un reemplazo directo de los proveedores alojados.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-dark.svg">
-  <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-light.svg" width="100%" alt="Estructura de dsh-memento (un bucle entre dos sesiones): en la sesión S1 la herramienta memory, el comando /memory y el seed de adaptadores hacen la comprobación de presupuesto y la coincidencia única de subcadena, y luego pasan la puerta de aprobación interna (writePolicy ask/auto/off, approval/asked + approval/decided, con el texto completo como carga) antes de llegar a memory.db (entries / audit / proposals / meta, WAL, 0600); la auditoría es el par de aprobación, la tabla de auditoría del plugin y la fila de la instantánea; el primer assemble de la sesión siguiente lee el almacén de forma síncrona y congela una instantánea en el segmento systemPrompt (orden -50); la recuperación es subcadena sin distinguir mayúsculas, con vector opcional; la entrada MCP es de solo lectura">
+  <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-light.svg" width="100%" alt="Estructura de dsh-memento (un bucle entre dos sesiones): en la sesión S1 la herramienta memory, el comando /memory y el seed de adaptadores hacen la comprobación de presupuesto y la coincidencia única de subcadena, y luego pasan la puerta de aprobación interna (writePolicy ask/auto/off, approval/asked + approval/decided, con el texto completo como carga) antes de llegar a memory.db (entries / audit / proposals / meta, WAL, 0600); la auditoría es el par de aprobación, la tabla de auditoría del plugin y la fila de la instantánea; el primer assemble de la sesión siguiente lee el almacén de forma síncrona y congela una instantánea en el segmento systemPrompt (orden -50); la recuperación es subcadena sin distinguir mayúsculas, con vector opcional; la entrada MCP es de solo lectura por defecto, con propuestas opt-in">
 </picture>
 
 ![dsh-memento: mockup ilustrativo (salida real renderizada) de terminal](https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-demo.gif)
@@ -196,14 +205,15 @@ memory_stats
 
 ### Servidor MCP
 
-`dsh-memento` incluye un **servidor MCP** stdio de solo lectura (`dsh-memento-mcp`) para que clientes MCP externos (Claude, Codex, …) consulten el almacén de memoria sin el harness. Habla JSON-RPC 2.0 sobre JSON delimitado por saltos de línea (NDJSON): un objeto JSON por línea, sin tramado `Content-Length`.
+`dsh-memento` incluye un **servidor MCP** stdio de solo lectura por defecto, con propuestas opt-in (`dsh-memento-mcp`), para que clientes MCP externos (Claude, Codex, …) consulten el almacén de memoria sin el harness. Habla JSON-RPC 2.0 sobre JSON delimitado por saltos de línea (NDJSON): un objeto JSON por línea, sin tramado `Content-Length`.
 
-**Solo lectura.** La base de datos se abre con `readOnly: true` de `node:sqlite` (sin migraciones, sin escrituras WAL, sin incremento del contador de recuperación); si el archivo no existe, devuelve resultados vacíos en lugar de fallar.
+**Solo lectura por defecto.** La base SQLite se abre con `node:sqlite` `readOnly: true` (sin migraciones, sin escrituras WAL, sin incremento del contador de recuperación); si el archivo no existe, devuelve resultados vacíos en lugar de fallar. El backend JSON (`memory.json` con `storageBackend: 'json'`) también se puede consultar en solo lectura. Al definir `DSH_MEMENTO_MCP_PROPOSE=1` se expone además `memory_propose`: solo encola una propuesta pendiente, nunca escribe una entrada, y la aprobación del lado DSH sigue controlando la escritura; `DSH_MEMENTO_MCP_MAX_PENDING` / `DSH_MEMENTO_MCP_MAX_CHARS` limitan la cola y la carga. También funciona con el backend JSON.
 
 | Herramienta | Propósito |
 |---|---|
 | `memory_search` | `{query, limit?}` → entradas ordenadas (subcadena insensible a mayúsculas vía el seam del Provider de recuperación) |
 | `memory_stats` | `{}` → `{total, namespaces}` conteo de entradas + resumen por track/scope |
+| `memory_propose` (opt-in) | `{text, track?, scope?, workspaceKey?, agentKey?}` → propuesta pendiente (sin escribir memoria; requiere `DSH_MEMENTO_MCP_PROPOSE=1`) |
 
 Ejecución directa:
 
@@ -212,7 +222,7 @@ node bin/mcp-server.mjs
 # o, tras npm install: npx dsh-memento-mcp
 ```
 
-La ruta de la base de datos es `$DSH_MEMENTO_DB_PATH` (absoluta, o relativa a `$DSH_HOME`); por defecto `$DSH_HOME/dsh-memento/memory.db`.
+La ruta de la base de datos es `$DSH_MEMENTO_DB_PATH` (absoluta, o relativa a `$DSH_HOME`); por defecto `$DSH_HOME/dsh-memento/memory.db`. Con el backend JSON, apúntala a `$DSH_HOME/dsh-memento/memory.json`.
 
 Ejemplo para Claude Desktop (`claude_desktop_config.json`):
 
@@ -303,7 +313,7 @@ Claves más usadas:
 | `retrieval.vector` | `false` | Interruptor de recuperación semántica: `true` activa la recuperación vectorial de `memory_recall` (incrustación hash falsa) cuando hay un proveedor de incrustación; en caso contrario degrada a subcadena |
 
 <details>
-<summary>Tabla de configuración completa (26 claves)</summary>
+<summary>Tabla base de configuración 0.5 (26 claves; novedades 0.6.0 arriba)</summary>
 
 | Clave | Predeterminado | Significado |
 |---|---|---|
@@ -419,7 +429,7 @@ Evidencia estática: `dsh-plugin-doctor` K10–K13 dan `pass` en todas las compr
 
 | Superficie | Estado |
 |---|---|
-| Harness | DeepSeek Harness `dsh-v0.3.0-rc.1` (verificado el 2026-12-12; `engines.dsh` `>=0.2.2-0 <0.4.0-0`; rangos peer DSH en [`docs/compatibility.md`](docs/compatibility.md); adaptado originalmente el 2026-11-18 contra `0.2.2-rc.4`): la línea `0.1.7` sustituyó toda la superficie de registro de ajustes (`installSettingsSection` / `SettingsProvider.installSection` / `SettingsNamespace` / `SettingsScope`) por formularios de config en vivo, así que ambas mitades siguen el contrato nuevo — el namespace de un formulario es el id de la entrada del perfil (`memento`), sus campos editables son los marcados `.volatile()` y una edición aceptada se confirma **dentro del plugin en ejecución** en lugar de remontarlo. La mitad de navegador lee ese formulario con `ctx.configForms.get(entryId)` (el servicio `ctx.settingsScope` ya no existe). Ambas mitades conservan sus ramas `installSection` / `settingsScope` para las líneas `0.1.2-rc.1`, `0.1.5-alpha.1` y `0.1.6-0` que el rango de peers sigue anunciando, y la cláusula añadida para ese host objetivo (hoy sustituida por la declaración actual de arriba) es lo que lo hizo instalable (el rango de entonces lo excluía por la regla de semver sobre versiones preliminares). Sigue sin haber superficie de registro de eventos para plugins — `KNOWN_SESSION_EVENT_TYPES` no incluye `memory/*` y el tercer argumento de `Session.append` solo lleva un `SurfaceIntent` para tipos de superficie, así que la puerta de auditoría sigue siendo adaptativa y se salta igual (lo dice una vez por proceso y en `/memory audit`). La evidencia de tipos viene de tres caras: los tipos ya compilados del checkout local, la línea publicada fijada en `node_modules` y la mitad de navegador bajo una lib DOM. **Reverificado contra `0.2.1-alpha.2`:** todas las costuras del host que toca este paquete son **idénticas byte a byte** entre las dos etiquetas (`packages/settings/settings/src/**`, `packages/client/ui-settings/src/**`, `packages/client/ui-slots/src/**`, `packages/client/modules/src/**`, `packages/interaction/user-approval/**`, `vendor/loader/src/**`, `vendor/schemastery/src/**`, `packages/boot/app-boot/src/config-schema/**`), el formato de sesión sigue siendo v4 sin migración v4→v5, y `KNOWN_SESSION_EVENT_TYPES` solo ganó un tipo de primera parte — así que la puerta de auditoría adaptativa sigue cerrada y **no hizo falta ningún cambio de código**. Lo que se movió es la línea fijada de dev/test (`0.2.1-alpha.2`, más sus entradas en la lista de permitidos por antigüedad de `pnpm-workspace.yaml`) y la línea base de compatibilidad; `npm test` (201 casos, incluida la suite de composición con el Loader real), `typecheck:ci`, cobertura, artefactos, conformidad y las puertas de cinco idiomas pasan contra ella. alpha.2 sí añade un escritor `appendPluginRecord` en el espacio de nombres `plugin:<name>/*`, pero el propio `packages/core/session/README.md` del host prohíbe llamarlo a los plugins externos al repositorio y el prefijo obligatorio `plugin:` no puede expresar `memory/*`, así que este paquete no lo adopta. |
+| Harness | DeepSeek Harness `dsh-v0.3.0-rc.2` (verificado el 2026-12-15; `engines.dsh` `>=0.2.2-0 <0.4.0-0`; rangos peer DSH en [`docs/compatibility.md`](docs/compatibility.md); adaptado originalmente el 2026-11-18 contra `0.2.2-rc.4`): la línea `0.1.7` sustituyó toda la superficie de registro de ajustes (`installSettingsSection` / `SettingsProvider.installSection` / `SettingsNamespace` / `SettingsScope`) por formularios de config en vivo, así que ambas mitades siguen el contrato nuevo — el namespace de un formulario es el id de la entrada del perfil (`memento`), sus campos editables son los marcados `.volatile()` y una edición aceptada se confirma **dentro del plugin en ejecución** en lugar de remontarlo. La mitad de navegador lee ese formulario con `ctx.configForms.get(entryId)` (el servicio `ctx.settingsScope` ya no existe). Ambas mitades conservan sus ramas `installSection` / `settingsScope` para las líneas `0.1.2-rc.1`, `0.1.5-alpha.1` y `0.1.6-0` que el rango de peers sigue anunciando, y la cláusula añadida para ese host objetivo (hoy sustituida por la declaración actual de arriba) es lo que lo hizo instalable (el rango de entonces lo excluía por la regla de semver sobre versiones preliminares). Sigue sin haber superficie de registro de eventos para plugins — `KNOWN_SESSION_EVENT_TYPES` no incluye `memory/*` y el tercer argumento de `Session.append` solo lleva un `SurfaceIntent` para tipos de superficie, así que la puerta de auditoría sigue siendo adaptativa y se salta igual (lo dice una vez por proceso y en `/memory audit`). La evidencia de tipos viene de tres caras: los tipos ya compilados del checkout local, la línea publicada fijada en `node_modules` y la mitad de navegador bajo una lib DOM. **Reverificado contra `0.2.1-alpha.2`:** todas las costuras del host que toca este paquete son **idénticas byte a byte** entre las dos etiquetas (`packages/settings/settings/src/**`, `packages/client/ui-settings/src/**`, `packages/client/ui-slots/src/**`, `packages/client/modules/src/**`, `packages/interaction/user-approval/**`, `vendor/loader/src/**`, `vendor/schemastery/src/**`, `packages/boot/app-boot/src/config-schema/**`), el formato de sesión sigue siendo v4 sin migración v4→v5, y `KNOWN_SESSION_EVENT_TYPES` solo ganó un tipo de primera parte — así que la puerta de auditoría adaptativa sigue cerrada y **no hizo falta ningún cambio de código**. Lo que se movió es la línea fijada de dev/test (`0.2.1-alpha.2`, más sus entradas en la lista de permitidos por antigüedad de `pnpm-workspace.yaml`) y la línea base de compatibilidad; `npm test` (201 casos, incluida la suite de composición con el Loader real), `typecheck:ci`, cobertura, artefactos, conformidad y las puertas de cinco idiomas pasan contra ella. alpha.2 sí añade un escritor `appendPluginRecord` en el espacio de nombres `plugin:<name>/*`, pero el propio `packages/core/session/README.md` del host prohíbe llamarlo a los plugins externos al repositorio y el prefijo obligatorio `plugin:` no puede expresar `memory/*`, así que este paquete no lo adopta. |
 | Node | `^24.22.3 \|\| >=26.13.1` |
 | Plataformas | Windows / macOS / Linux (solo host; sin código nativo, sin red) |
 | Modelo | Cualquiera |

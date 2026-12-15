@@ -30,7 +30,7 @@ Design anchors (non-negotiable for any conforming provider):
 | Protocol id | `dsh-memory-protocol` |
 | Version | `1` (URI form: `dsh-memory-protocol/v1`) |
 | Entry schema version | stored per entry (`version`, starts at 1, increments on each `replace`) |
-| Store schema version | monotonic integer (`SCHEMA_VERSION = 4` in the reference provider) |
+| Store schema version | monotonic integer (`SCHEMA_VERSION = 5` in the reference provider; v5 adds proposal tags/action/target columns) |
 | Export envelope | `{plugin: "dsh-memento", schema: "memory-export-v1", …}` |
 
 Rules:
@@ -76,8 +76,8 @@ atomic persist → audit row** — and every failure leaves zero partial writes.
 | Operation | Input | Semantics |
 | --- | --- | --- |
 | `add` | entry input | inserts a new entry (fresh id, `version` 1). Not deduplicated by value: duplicate text is legal; consolidation is the caller's tool. |
-| `replace` | unique substring `match`, new `text`, optional `tags` | rewrites **exactly one** entry located by a case-insensitive unique substring of its text. Id is stable; `version` increments; `tags` update when provided, otherwise preserved. |
-| `remove` | unique substring `match` | deletes exactly one entry located by a unique substring. |
+| `replace` | `id` or unique substring `match`, optional `expectedVersion`, new `text`, optional `tags` | rewrites **exactly one** entry. `id` takes precedence over `match`; `expectedVersion` rejects a stale version with `VERSION_CONFLICT`. Id is stable; `version` increments; `tags` update when provided, otherwise preserved. |
+| `remove` | `id` or unique substring `match`, optional `expectedVersion` | deletes exactly one entry; the same id/version rules apply. |
 | `consolidate` | 1..20 `matches`, new `text`, optional `tags` | atomically deletes all targets and inserts one new entry (`version` 1) — one approval, one transaction. |
 | `seed` | entry input list | batch insert under one approval; all-or-nothing (any entry over budget rejects the whole batch); fresh ids and `version` 1 per entry. |
 
@@ -88,6 +88,9 @@ atomic persist → audit row** — and every failure leaves zero partial writes.
   exists), so double-apply cannot happen by retry. Zero hits → `ENTRY_NOT_FOUND`; multiple hits →
   `AMBIGUOUS_MATCH` with the candidate count and text samples — the caller must supply a longer,
   unique substring.
+- `replace`/`remove` also accept an entry `id` plus an optional `expectedVersion` (optimistic
+  concurrency). A version mismatch fails with `VERSION_CONFLICT` and writes nothing; the same
+  version guard also applies to the match path when provided.
 - The authoritative target is **re-resolved after approval returns** (concurrent writers may have
   changed the store during the approval wait); the final budget check and the mutation happen
   with no `await` between them, so there is no stale-write window.
@@ -102,7 +105,8 @@ carries each target's resolved text (300-char excerpt cap per target) + the new 
 ## 4. Read operations
 
 - `query(filter?, opts?)` — substring search (case-insensitive ASCII fold; correct for CJK).
-  No approval. Options: `track` / `scope` / `text` / `limit` (provider hard-caps at 1000),
+  No approval. Options: `track` / `scope` / `text` / `id` / `tags` (all requested tags must
+  match) / `limit` (provider hard-caps at 1000),
   `opts.sessionId` (records a `recalled` audit row), `opts.agentKey` (shared + this agent key),
   `opts.workspaceKey` (all `user-global` entries plus `workspace` entries of this cwd key).
   Session-facing reads pass both keys; omitting them is the management/full view.
@@ -144,6 +148,7 @@ Structured errors expose a stable `code`; tools and models branch on the code, n
 | `BUDGET_EXCEEDED` | over-budget write or seed batch | `track, scope, used, limit, needed` |
 | `ENTRY_NOT_FOUND` | zero-hit match | `track, scope, match` |
 | `AMBIGUOUS_MATCH` | multi-hit match | `candidates`, `sample` |
+| `VERSION_CONFLICT` | `expectedVersion` does not match the current entry version | `id`, `expectedVersion`, `actualVersion` |
 | `WRITE_DENIED` | rejected/cancelled/unavailable approval | `outcome` |
 | `PROPOSAL_NOT_FOUND` | proposal decision on non-pending id | `id` |
 | `STORE_CORRUPT` / `STORE_UNSUPPORTED_VERSION` | unreadable store / newer schema | `path` |

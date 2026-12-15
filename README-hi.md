@@ -6,13 +6,13 @@
 
 # dsh-memento
 
-वर्तमान संस्करण `0.5.43`।
+वर्तमान संस्करण `0.6.0`।
 
 **सत्रों के पार याद रखें, और हर लिखावट एक अनुमोदन द्वार व ऑडिट रास्ते के पीछे।**
 
 एक टाइप्ड `ctx.memory` सीम, स्थानीय SQLite प्रोवाइडर, `memory` टूल और फ़्रोज़न स्नैपशॉट इंजेक्शन: बाकी मेमोरी प्लगइन गोदाम बेचते हैं, यह प्लगइन सीम, लेखन-अनुमोदन द्वार और सत्र लॉग से पुनर्निर्मेय ऑडिट बेचता है।
 
-अंतिम सत्यापन: DeepSeek Harness `dsh-v0.3.0-rc.1` (2026-12-12).
+अंतिम सत्यापन: DeepSeek Harness `dsh-v0.3.0-rc.2` (2026-12-15).
 
 [इंस्टॉल](#तीन-चरणों-में-शुरुआत) · [कॉन्फ़िगरेशन](#कॉन्फ़िगरेशन) · [FAQ](#faq) · [简体中文](README.md) · [English](README-en.md) · [Español](README-es.md) · [Português](README-pt.md) · [हिन्दी](README-hi.md)
 
@@ -37,15 +37,24 @@ dsh plugin --profile <name> add dsh-memento
 
 <sub>सामुदायिक प्लगइन, DeepSeek से असंबद्ध। कैनोनिकल रिपॉज़िटरी: <https://github.com/PerryLink/dsh-memento> (Gitee एक मिरर है)।</sub>
 
+## 0.6.0 में नया
+
+- **सत्र-दृश्य स्मृति।** `snapshotDelivery` सिस्टम सेक्शन या runtime context चुनता है; `snapshotRefresh` में `frozen`, `live` और `delta` (स्थिर baseline + runtime-context बदलाव) हैं। `recall.taskAware` pre-step पर baseline को छोड़कर सुझाव देता है, जिन्हें `taskRecallLimit` / `taskRecallMaxChars` सीमित करते हैं।
+- **प्रोपोज़ल बस।** सार्वजनिक `ctx.memory.propose()` और Cordis `memory/changed`; वैकल्पिक MCP `memory_propose`; प्रोपोज़ल में `tags`, `action`, `targetId`, `targetVersion` (schema v5); वैकल्पिक स्रोत `goal` / `teamTask` / `workflow` / `feedback` (`proposals.sources.*`)।
+- **साझा और मल्टी-एजेंट स्कोप।** `sharedUserGlobals` user/user-global लेखन को presets के बीच साझा करता है; `recall.historyScope` / `recall.historyAgents` इतिहास खोज को नियंत्रित करते हैं; snapshot हेडर दृश्य और वैश्विक उपयोग अलग होने पर दोनों दिखाते हैं।
+- **रिट्रीवल और IDs।** असिंक्रोनस embedding/retrieval अनुबंध, id/version/text से keyed vector कैश, `retrieval.embeddingId`, tags फ़िल्टर, `id` + `expectedVersion` लेखन, और version/sessionId provenance। वैकल्पिक real-provider helper: `dsh-memento/embedding-openai`।
+- **वैकल्पिक JSON बैकएंड।** `storageBackend: 'json'` एक JSON दस्तावेज़ सहेजता है और SQLite query/transaction semantics मेमोरी में रखता है; MCP भी इसे पढ़ सकता है और प्रोपोज़ल कतार में डाल सकता है।
+- **क्लाइंट और संगतता।** पैनल `shell.overlay` स्लॉट से माउंट होता है (lifecycle cleanup, theme tokens); सेटिंग्स/पैनल देर से आने वाली सेवाओं और mount-prefixed URLs को संभालते हैं। DSH `0.3.0-rc.2` पर सत्यापित।
+
 ## यह क्या है
 
-कोई याद रखने योग्य बात लिखिए और वह अगले सत्र की शुरुआत में मॉडल का इंतज़ार करती मिलेगी — और वह लिखावट एक अनुमोदन द्वार से गुज़री और एक ऑडिट पंक्ति छोड़ गई।, `dsh-memento` DeepSeek Harness को **क्षमता सीम** देता है, कोई दूसरा मेमोरी गोदाम नहीं: एक टाइप्ड `ctx.memory` सेवा, स्थानीय SQLite प्रोवाइडर (`node:sqlite`, WAL, `0600`, डिफ़ॉल्ट `$DSH_HOME/dsh-memento/memory.db`) और उसके दो उपभोक्ता — `memory` टूल और सिस्टम प्रॉम्प्ट में इंजेक्ट होने वाला फ़्रोज़न स्नैपशॉट। दो ट्रैक (`user` / `agent`) × दो परतें (`user-global` / `workspace`) × प्रति `agentPreset` कुंजी, प्रति ट्रैक-परत कठोर वर्ण बजट के साथ; `dsh-memento-mcp` एक केवल-पढ़ने वाला stdio MCP प्रवेश भी देता है।
+कोई याद रखने योग्य बात लिखिए और वह अगले सत्र की शुरुआत में मॉडल का इंतज़ार करती मिलेगी — और वह लिखावट एक अनुमोदन द्वार से गुज़री और एक ऑडिट पंक्ति छोड़ गई।, `dsh-memento` DeepSeek Harness को **क्षमता सीम** देता है, कोई दूसरा मेमोरी गोदाम नहीं: एक टाइप्ड `ctx.memory` सेवा, स्थानीय SQLite प्रोवाइडर (`node:sqlite`, WAL, `0600`, डिफ़ॉल्ट `$DSH_HOME/dsh-memento/memory.db`) और उसके दो उपभोक्ता — `memory` टूल और सिस्टम प्रॉम्प्ट में इंजेक्ट होने वाला फ़्रोज़न स्नैपशॉट। दो ट्रैक (`user` / `agent`) × दो परतें (`user-global` / `workspace`) × प्रति `agentPreset` कुंजी, प्रति ट्रैक-परत कठोर वर्ण बजट के साथ; `dsh-memento-mcp` एक डिफ़ॉल्ट रूप से केवल-पढ़ने वाला, opt-in प्रोपोज़ल वाला stdio MCP प्रवेश भी देता है।
 
 **यह भी देखें।** `dsh-mnemon` mem0/Honcho होस्टेड प्रोवाइडर वाला framework है, 0.2.1 लाइन पर पिन; `@openviking/dsh-memory-plugin` Volcengine का उदाहरण है जिसमें dsh engine घोषित नहीं; `dsh-plugin-memory` प्रकार में सबसे निकट है और उसकी कोई provenance नहीं। `dsh-memento` स्थानीय SQLite + अनुमोदन द्वार + ऑडिट श्रृंखला है, होस्टेड प्रोवाइडर का drop-in नहीं।
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-dark.svg">
-  <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-light.svg" width="100%" alt="dsh-memento संरचना (दो सत्रों के बीच एक चक्र): सत्र S1 में memory टूल, /memory कमांड और adapter seed बजट प्रीचेक तथा अद्वितीय सबस्ट्रिंग मिलान करते हैं, फिर सेवा के भीतर के अनुमोदन द्वार (writePolicy ask/auto/off, approval/asked + approval/decided, पूरा बदला हुआ पाठ payload) से गुज़रकर memory.db (entries / audit / proposals / meta, WAL, 0600) में लिखते हैं; ऑडिट अनुमोदन जोड़ी, प्लगइन ऑडिट तालिका और स्नैपशॉट पंक्ति से बनता है; अगले सत्र का पहला assemble स्टोर को सिंक्रोनस रूप से पढ़कर systemPrompt खंड (order -50) में एक फ़्रोज़न स्नैपशॉट डालता है; पुनर्प्राप्ति केस-असंवेदी सबस्ट्रिंग है, vector वैकल्पिक; MCP प्रवेश केवल-पढ़ने वाला है">
+  <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-light.svg" width="100%" alt="dsh-memento संरचना (दो सत्रों के बीच एक चक्र): सत्र S1 में memory टूल, /memory कमांड और adapter seed बजट प्रीचेक तथा अद्वितीय सबस्ट्रिंग मिलान करते हैं, फिर सेवा के भीतर के अनुमोदन द्वार (writePolicy ask/auto/off, approval/asked + approval/decided, पूरा बदला हुआ पाठ payload) से गुज़रकर memory.db (entries / audit / proposals / meta, WAL, 0600) में लिखते हैं; ऑडिट अनुमोदन जोड़ी, प्लगइन ऑडिट तालिका और स्नैपशॉट पंक्ति से बनता है; अगले सत्र का पहला assemble स्टोर को सिंक्रोनस रूप से पढ़कर systemPrompt खंड (order -50) में एक फ़्रोज़न स्नैपशॉट डालता है; पुनर्प्राप्ति केस-असंवेदी सबस्ट्रिंग है, vector वैकल्पिक; MCP प्रवेश डिफ़ॉल्ट रूप से केवल-पढ़ने वाला है, opt-in प्रोपोज़ल के साथ">
 </picture>
 
 ![dsh-memento का इलस्ट्रेटिव टर्मिनल-आउटपुट रेंडर](https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-demo.gif)
@@ -196,14 +205,15 @@ memory_stats
 
 ### MCP सर्वर
 
-`dsh-memento` एक केवल-पठन stdio **MCP सर्वर** (`dsh-memento-mcp`) भी देता है ताकि बाहरी MCP क्लाइंट (Claude, Codex, …) बिना harness के मेमोरी स्टोर खोज सकें। यह newline-delimited JSON (NDJSON) पर JSON-RPC 2.0 बोलता है — प्रति पंक्ति एक JSON ऑब्जेक्ट, कोई `Content-Length` फ़्रेमिंग नहीं।
+`dsh-memento` एक डिफ़ॉल्ट रूप से केवल-पठन, opt-in प्रोपोज़ल वाला stdio **MCP सर्वर** (`dsh-memento-mcp`) भी देता है ताकि बाहरी MCP क्लाइंट (Claude, Codex, …) बिना harness के मेमोरी स्टोर खोज सकें। यह newline-delimited JSON (NDJSON) पर JSON-RPC 2.0 बोलता है — प्रति पंक्ति एक JSON ऑब्जेक्ट, कोई `Content-Length` फ़्रेमिंग नहीं।
 
-**केवल-पठन।** डेटाबेस `node:sqlite` के `readOnly: true` से खुलता है (कोई माइग्रेशन नहीं, कोई WAL लेखन नहीं, recall-count में वृद्धि नहीं); अगर फ़ाइल मौजूद नहीं है तो क्रैश के बजाय खाली परिणाम मिलते हैं।
+**डिफ़ॉल्ट रूप से केवल-पठन।** SQLite डेटाबेस `node:sqlite` के `readOnly: true` से खुलता है (कोई माइग्रेशन नहीं, कोई WAL लेखन नहीं, recall-count में वृद्धि नहीं); अगर फ़ाइल मौजूद नहीं है तो क्रैश के बजाय खाली परिणाम मिलते हैं। JSON बैकएंड (`storageBackend: 'json'` के साथ `memory.json`) भी केवल-पठन खोजा जा सकता है। `DSH_MEMENTO_MCP_PROPOSE=1` सेट करने पर अतिरिक्त `memory_propose` खुलता है: यह केवल एक pending प्रोपोज़ल कतार में डालता है, कभी सीधे प्रविष्टि नहीं लिखता, और DSH-पक्ष की अनुमोदन प्रक्रिया लेखन को नियंत्रित करती रहती है; `DSH_MEMENTO_MCP_MAX_PENDING` / `DSH_MEMENTO_MCP_MAX_CHARS` कतार और payload को सीमित करते हैं। यह JSON बैकएंड पर भी काम करता है।
 
 | टूल | उद्देश्य |
 |---|---|
 | `memory_search` | `{query, limit?}` → क्रमबद्ध प्रविष्टियाँ (retrieval Provider seam से केस-इनसेंसिटिव सबस्ट्रिंग) |
 | `memory_stats` | `{}` → `{total, namespaces}` प्रविष्टि गणना + track/scope अवलोकन |
+| `memory_propose` (opt-in) | `{text, track?, scope?, workspaceKey?, agentKey?}` → pending प्रोपोज़ल (मेमोरी सीधे नहीं लिखती; `DSH_MEMENTO_MCP_PROPOSE=1` आवश्यक) |
 
 सीधे चलाएँ:
 
@@ -212,7 +222,7 @@ node bin/mcp-server.mjs
 # या, npm install के बाद: npx dsh-memento-mcp
 ```
 
-डेटाबेस पथ `$DSH_MEMENTO_DB_PATH` है (निरपेक्ष, या `$DSH_HOME` के सापेक्ष); डिफ़ॉल्ट `$DSH_HOME/dsh-memento/memory.db`।
+डेटाबेस पथ `$DSH_MEMENTO_DB_PATH` है (निरपेक्ष, या `$DSH_HOME` के सापेक्ष); डिफ़ॉल्ट `$DSH_HOME/dsh-memento/memory.db`। JSON बैकएंड के साथ इसे `$DSH_HOME/dsh-memento/memory.json` पर इंगित करें।
 
 Claude Desktop (`claude_desktop_config.json`) उदाहरण:
 
@@ -303,7 +313,7 @@ Claude Desktop (`claude_desktop_config.json`) उदाहरण:
 | `retrieval.vector` | `false` | सिमेंटिक रिकॉल स्विच: `true` से `memory_recall` वेक्टर रिकॉल (फ़ेक हैश एम्बेडिंग) सक्षम होता है जब कोई एम्बेडिंग प्रदाता उपलब्ध हो; अन्यथा सबस्ट्रिंग पर डिग्रेड होता है |
 
 <details>
-<summary>पूरी कॉन्फ़िगरेशन तालिका (26 कुंजियाँ)</summary>
+<summary>0.5 आधार कॉन्फ़िगरेशन तालिका (26 कुंजियाँ; 0.6.0 की नई कुंजियाँ ऊपर)</summary>
 
 | कुंजी | डिफ़ॉल्ट | अर्थ |
 |---|---|---|
@@ -419,7 +429,7 @@ Claude Desktop (`claude_desktop_config.json`) उदाहरण:
 
 | सतह | स्थिति |
 |---|---|
-| Harness | DeepSeek Harness `dsh-v0.3.0-rc.1` (2026-12-12 को सत्यापित; `engines.dsh` `>=0.2.2-0 <0.4.0-0`; DSH peer रेंज [`docs/compatibility.md`](docs/compatibility.md) में; मूल रूप से 2026-11-18 को `0.2.2-rc.4` के विरुद्ध अनुकूलित): `0.1.7` लाइन ने पूरी सेटिंग्स पंजीकरण सतह (`installSettingsSection` / `SettingsProvider.installSection` / `SettingsNamespace` / `SettingsScope`) को लाइव कॉन्फ़िग फ़ॉर्म से बदल दिया, इसलिए दोनों आधे नया अनुबंध अपनाते हैं — फ़ॉर्म का namespace प्रोफ़ाइल प्रविष्टि की id (`memento`) है, संपादन-योग्य फ़ील्ड `.volatile()` वाले हैं, और स्वीकृत संपादन प्लगइन को रीमाउंट करने के बजाय **चल रहे प्लगइन में** लागू होता है। ब्राउज़र आधा वही फ़ॉर्म `ctx.configForms.get(entryId)` से पढ़ता है (`ctx.settingsScope` सेवा हट चुकी है)। दोनों आधे `installSection` / `settingsScope` शाखाएँ उन `0.1.2-rc.1`, `0.1.5-alpha.1` और `0.1.6-0` लाइनों के लिए बनाए रखते हैं जिन्हें peer रेंज अब भी घोषित करती है, और उस लक्ष्य होस्ट के लिए जोड़ी गई शर्त (अब ऊपर की वर्तमान घोषणा से प्रतिस्थापित) ही उसे स्थापित-योग्य बनाती थी (तब की रेंज semver के प्रीरिलीज़ नियम से उसे बाहर कर देती थी)। प्लगइन इवेंट पंजीकरण सतह अब भी नहीं है — `KNOWN_SESSION_EVENT_TYPES` में `memory/*` नहीं है, और `Session.append` का तीसरा तर्क केवल सरफ़ेस-योग्य प्रकारों के लिए `SurfaceIntent` ले जाता है, इसलिए ऑडिट द्वार अनुकूली रहता है और पहले जैसे छोड़ देता है (यह प्रति प्रोसेस एक बार और `/memory audit` में बताता है)। टाइप प्रमाण तीन फ़ेस से आता है: स्थानीय checkout के बने टाइप, `node_modules` में पिन की गई प्रकाशित लाइन, और DOM लाइब्रेरी के अंतर्गत ब्राउज़र आधा। **`0.2.1-alpha.2` के विरुद्ध पुनः सत्यापित:** इस पैकेज द्वारा छुई जाने वाली हर होस्ट सीम दोनों टैगों के बीच **बाइट-दर-बाइट समान** है (`packages/settings/settings/src/**`, `packages/client/ui-settings/src/**`, `packages/client/ui-slots/src/**`, `packages/client/modules/src/**`, `packages/interaction/user-approval/**`, `vendor/loader/src/**`, `vendor/schemastery/src/**`, `packages/boot/app-boot/src/config-schema/**`), सेशन फ़ॉर्मैट अब भी v4 है और कोई v4→v5 माइग्रेशन नहीं है, तथा `KNOWN_SESSION_EVENT_TYPES` में केवल एक प्रथम-पक्ष प्रकार जुड़ा — इसलिए अनुकूली ऑडिट द्वार बंद ही रहता है और **कोड में कोई बदलाव आवश्यक नहीं था**। जो बदला वह है पिन की गई dev/test लाइन (`0.2.1-alpha.2`, साथ में `pnpm-workspace.yaml` की संबंधित release-age अनुमति-सूची प्रविष्टियाँ) और अनुकूलता बेसलाइन; `npm test` (201 केस, वास्तविक Loader composition सूट सहित), `typecheck:ci`, कवरेज, आर्टिफ़ैक्ट, अनुरूपता और पाँच-भाषा गेट उस पर पास होते हैं। alpha.2 वास्तव में `plugin:<name>/*` नामस्थान वाला `appendPluginRecord` लेखक जोड़ता है, पर होस्ट का अपना `packages/core/session/README.md` रिपॉज़िटरी से बाहर के प्लगइनों को उसे कॉल करने से मना करता है और अनिवार्य `plugin:` उपसर्ग `memory/*` व्यक्त नहीं कर सकता, इसलिए यह पैकेज उसे नहीं अपनाता। |
+| Harness | DeepSeek Harness `dsh-v0.3.0-rc.2` (2026-12-15 को सत्यापित; `engines.dsh` `>=0.2.2-0 <0.4.0-0`; DSH peer रेंज [`docs/compatibility.md`](docs/compatibility.md) में; मूल रूप से 2026-11-18 को `0.2.2-rc.4` के विरुद्ध अनुकूलित): `0.1.7` लाइन ने पूरी सेटिंग्स पंजीकरण सतह (`installSettingsSection` / `SettingsProvider.installSection` / `SettingsNamespace` / `SettingsScope`) को लाइव कॉन्फ़िग फ़ॉर्म से बदल दिया, इसलिए दोनों आधे नया अनुबंध अपनाते हैं — फ़ॉर्म का namespace प्रोफ़ाइल प्रविष्टि की id (`memento`) है, संपादन-योग्य फ़ील्ड `.volatile()` वाले हैं, और स्वीकृत संपादन प्लगइन को रीमाउंट करने के बजाय **चल रहे प्लगइन में** लागू होता है। ब्राउज़र आधा वही फ़ॉर्म `ctx.configForms.get(entryId)` से पढ़ता है (`ctx.settingsScope` सेवा हट चुकी है)। दोनों आधे `installSection` / `settingsScope` शाखाएँ उन `0.1.2-rc.1`, `0.1.5-alpha.1` और `0.1.6-0` लाइनों के लिए बनाए रखते हैं जिन्हें peer रेंज अब भी घोषित करती है, और उस लक्ष्य होस्ट के लिए जोड़ी गई शर्त (अब ऊपर की वर्तमान घोषणा से प्रतिस्थापित) ही उसे स्थापित-योग्य बनाती थी (तब की रेंज semver के प्रीरिलीज़ नियम से उसे बाहर कर देती थी)। प्लगइन इवेंट पंजीकरण सतह अब भी नहीं है — `KNOWN_SESSION_EVENT_TYPES` में `memory/*` नहीं है, और `Session.append` का तीसरा तर्क केवल सरफ़ेस-योग्य प्रकारों के लिए `SurfaceIntent` ले जाता है, इसलिए ऑडिट द्वार अनुकूली रहता है और पहले जैसे छोड़ देता है (यह प्रति प्रोसेस एक बार और `/memory audit` में बताता है)। टाइप प्रमाण तीन फ़ेस से आता है: स्थानीय checkout के बने टाइप, `node_modules` में पिन की गई प्रकाशित लाइन, और DOM लाइब्रेरी के अंतर्गत ब्राउज़र आधा। **`0.2.1-alpha.2` के विरुद्ध पुनः सत्यापित:** इस पैकेज द्वारा छुई जाने वाली हर होस्ट सीम दोनों टैगों के बीच **बाइट-दर-बाइट समान** है (`packages/settings/settings/src/**`, `packages/client/ui-settings/src/**`, `packages/client/ui-slots/src/**`, `packages/client/modules/src/**`, `packages/interaction/user-approval/**`, `vendor/loader/src/**`, `vendor/schemastery/src/**`, `packages/boot/app-boot/src/config-schema/**`), सेशन फ़ॉर्मैट अब भी v4 है और कोई v4→v5 माइग्रेशन नहीं है, तथा `KNOWN_SESSION_EVENT_TYPES` में केवल एक प्रथम-पक्ष प्रकार जुड़ा — इसलिए अनुकूली ऑडिट द्वार बंद ही रहता है और **कोड में कोई बदलाव आवश्यक नहीं था**। जो बदला वह है पिन की गई dev/test लाइन (`0.2.1-alpha.2`, साथ में `pnpm-workspace.yaml` की संबंधित release-age अनुमति-सूची प्रविष्टियाँ) और अनुकूलता बेसलाइन; `npm test` (201 केस, वास्तविक Loader composition सूट सहित), `typecheck:ci`, कवरेज, आर्टिफ़ैक्ट, अनुरूपता और पाँच-भाषा गेट उस पर पास होते हैं। alpha.2 वास्तव में `plugin:<name>/*` नामस्थान वाला `appendPluginRecord` लेखक जोड़ता है, पर होस्ट का अपना `packages/core/session/README.md` रिपॉज़िटरी से बाहर के प्लगइनों को उसे कॉल करने से मना करता है और अनिवार्य `plugin:` उपसर्ग `memory/*` व्यक्त नहीं कर सकता, इसलिए यह पैकेज उसे नहीं अपनाता। |
 | Node | `^24.22.3 \|\| >=26.13.1` |
 | प्लेटफ़ॉर्म | Windows / macOS / Linux (केवल host; कोई नेटिव कोड नहीं, कोई नेटवर्क नहीं) |
 | मॉडल | कोई भी |

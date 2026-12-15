@@ -6,13 +6,13 @@
 
 # dsh-memento
 
-Current version `0.5.43`.
+Current version `0.6.0`.
 
 **Remember across sessions — with every write behind an approval gate and an audit trail.**
 
 A typed `ctx.memory` seam plus a local SQLite provider, a `memory` tool and a frozen snapshot injection: other memory plugins sell a warehouse, this one sells the seam, the write approval gate and an audit chain rebuildable from the session log.
 
-Last verified on DeepSeek Harness `dsh-v0.3.0-rc.1` (2026-12-12).
+Last verified on DeepSeek Harness `dsh-v0.3.0-rc.2` (2026-12-15).
 
 [Install](#three-step-setup) · [Configuration](#configuration) · [FAQ](#faq) · [简体中文](README.md) · [English](README-en.md) · [Español](README-es.md) · [Português](README-pt.md) · [हिन्दी](README-hi.md)
 
@@ -37,15 +37,24 @@ dsh plugin --profile <name> add dsh-memento
 
 <sub>Community plugin, not affiliated with DeepSeek. Canonical repository: <https://github.com/PerryLink/dsh-memento> (Gitee is a mirror).</sub>
 
+## What's new in 0.6.0
+
+- **Session-visible memory.** `snapshotDelivery` chooses a system section or runtime context; `snapshotRefresh` supports `frozen`, `live`, and `delta` (frozen baseline + runtime-context changes). `recall.taskAware` adds opt-in pre-step suggestions that exclude the baseline, bounded by `taskRecallLimit` / `taskRecallMaxChars`.
+- **Proposal bus.** Public `ctx.memory.propose()` plus the Cordis `memory/changed` event; optional MCP `memory_propose`; proposals now carry `tags`, `action`, `targetId`, `targetVersion` (schema v5); opt-in sources `goal` / `teamTask` / `workflow` / `feedback` (`proposals.sources.*`).
+- **Shared and multi-agent scope.** `sharedUserGlobals` shares user/user-global writes across presets; `recall.historyScope` / `recall.historyAgents` control history recall; snapshot headers show both visible and all-agent usage when they differ.
+- **Retrieval and IDs.** Async embedding/retrieval contract, a vector cache keyed by id/version/text, `retrieval.embeddingId`, tag filters, `id` + `expectedVersion` optimistic writes, and version/session provenance. Optional real-provider helper: `dsh-memento/embedding-openai`.
+- **Optional JSON backend.** `storageBackend: 'json'` persists one JSON document while keeping SQLite query/transaction semantics in memory; MCP can read it and queue proposals too.
+- **Client and compatibility.** The panel mounts through the `shell.overlay` slot (lifecycle cleanup, theme tokens); settings/panel handle late services and mount-prefixed URLs. Verified on DSH `0.3.0-rc.2`.
+
 ## What it is
 
-Write down something worth remembering and it is waiting for the model at the start of the next session — and that write went through an approval gate and left an audit row., `dsh-memento` adds a **capability seam** to DeepSeek Harness rather than another memory warehouse: a typed `ctx.memory` service, a local SQLite provider (`node:sqlite`, WAL, `0600`, default `$DSH_HOME/dsh-memento/memory.db`), and its two consumers — the `memory` tool and a frozen snapshot injected into the system prompt. Two tracks (`user` / `agent`) × two layers (`user-global` / `workspace`) × a per-`agentPreset` key, with hard per-track/per-layer character budgets; `dsh-memento-mcp` adds a read-only stdio MCP entry point.
+Write down something worth remembering and it is waiting for the model at the start of the next session — and that write went through an approval gate and left an audit row., `dsh-memento` adds a **capability seam** to DeepSeek Harness rather than another memory warehouse: a typed `ctx.memory` service, a local SQLite provider (`node:sqlite`, WAL, `0600`, default `$DSH_HOME/dsh-memento/memory.db`), and its two consumers — the `memory` tool and a frozen snapshot injected into the system prompt. Two tracks (`user` / `agent`) × two layers (`user-global` / `workspace`) × a per-`agentPreset` key, with hard per-track/per-layer character budgets; `dsh-memento-mcp` adds a read-only-by-default stdio MCP entry point with opt-in proposal intake.
 
 **See also.** `dsh-mnemon` is a framework with mem0/Honcho hosted providers, pinned to the 0.2.1 line; `@openviking/dsh-memory-plugin` is a Volcengine example with no declared dsh engine; `dsh-plugin-memory` is the closest in kind and has no provenance. `dsh-memento` is the local SQLite seam with an approval gate and audit trail, not a drop-in for the hosted providers.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-dark.svg">
-  <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-light.svg" width="100%" alt="dsh-memento structure (a loop between two sessions): in session S1 the memory tool, the /memory command and the adapter seed run the budget precheck and the unique substring match, then pass the in-service approval gate (writePolicy ask/auto/off, approval/asked + approval/decided, payload = the full changed text) before landing in memory.db (entries / audit / proposals / meta, WAL, 0600); the audit chain is the approval pair, the plugin audit table and the snapshot row; the next session's first assemble reads the store synchronously and freezes one snapshot into the systemPrompt segment (order -50); retrieval is case-insensitive substring with an optional vector path; the MCP entry point is read-only">
+  <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-light.svg" width="100%" alt="dsh-memento structure (a loop between two sessions): in session S1 the memory tool, the /memory command and the adapter seed run the budget precheck and the unique substring match, then pass the in-service approval gate (writePolicy ask/auto/off, approval/asked + approval/decided, payload = the full changed text) before landing in memory.db (entries / audit / proposals / meta, WAL, 0600); the audit chain is the approval pair, the plugin audit table and the snapshot row; the next session's first assemble reads the store synchronously and freezes one snapshot into the systemPrompt segment (order -50); retrieval is case-insensitive substring with an optional vector path; the MCP entry point is read-only by default with opt-in proposal intake">
 </picture>
 
 ## Three-step setup
@@ -198,14 +207,15 @@ memory_stats
 
 ### MCP server
 
-`dsh-memento` ships a read-only stdio **MCP server** (`dsh-memento-mcp`) so external MCP clients (Claude, Codex, …) can search the memory store without a harness. It speaks JSON-RPC 2.0 over newline-delimited JSON (NDJSON) — one JSON object per line, no `Content-Length` framing.
+`dsh-memento` ships a **read-only by default, opt-in propose** stdio **MCP server** (`dsh-memento-mcp`) so external MCP clients (Claude, Codex, …) can search the memory store without a harness. It speaks JSON-RPC 2.0 over newline-delimited JSON (NDJSON) — one JSON object per line, no `Content-Length` framing.
 
-**Read-only.** The database is opened with `node:sqlite` `readOnly: true` (no migrations, no WAL writes, no recall-count bump); a missing database returns empty results instead of crashing.
+**Read-only by default.** The SQLite database is opened with `node:sqlite` `readOnly: true` (no migrations, no WAL writes, no recall-count bump); a missing database returns empty results instead of crashing. A JSON backend (`memory.json` when `storageBackend: 'json'`) can be searched read-only as well. Set `DSH_MEMENTO_MCP_PROPOSE=1` to also expose `memory_propose`: it only queues a pending proposal, never writes an entry, and DSH-side approval still gates any write; `DSH_MEMENTO_MCP_MAX_PENDING` / `DSH_MEMENTO_MCP_MAX_CHARS` bound the queue and payload. It works on the JSON backend too.
 
 | Tool | Purpose |
 |---|---|
 | `memory_search` | `{query, limit?}` → ranked entries (case-insensitive substring via the retrieval Provider seam) |
 | `memory_stats` | `{}` → `{total, namespaces}` entry count + per-track/scope overview |
+| `memory_propose` (opt-in) | `{text, track?, scope?, workspaceKey?, agentKey?}` → pending proposal (no memory write; requires `DSH_MEMENTO_MCP_PROPOSE=1`) |
 
 Run it directly:
 
@@ -214,7 +224,7 @@ node bin/mcp-server.mjs
 # or, after npm install: npx dsh-memento-mcp
 ```
 
-The database path is `$DSH_MEMENTO_DB_PATH` (absolute, or relative to `$DSH_HOME`); it defaults to `$DSH_HOME/dsh-memento/memory.db`.
+The database path is `$DSH_MEMENTO_DB_PATH` (absolute, or relative to `$DSH_HOME`); it defaults to `$DSH_HOME/dsh-memento/memory.db`. With the JSON backend, point it at `$DSH_HOME/dsh-memento/memory.json`.
 
 Claude Desktop (`claude_desktop_config.json`) example:
 
@@ -305,7 +315,7 @@ Most-used keys:
 | `retrieval.vector` | `false` | Semantic recall switch: `true` enables `memory_recall` vector recall (fake hash embedding) when an embedding provider is available; otherwise degrades to substring |
 
 <details>
-<summary>Full configuration table (26 keys)</summary>
+<summary>0.5 baseline configuration table (26 keys; 0.6.0 additions above)</summary>
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -423,7 +433,7 @@ Static evidence: `dsh-plugin-doctor` K10–K13 report `pass` for every check on 
 
 | Surface | Status |
 |---|---|
-| Harness | DeepSeek Harness `dsh-v0.3.0-rc.1` (verified 2026-12-12; `engines.dsh` `>=0.2.2-0 <0.4.0-0`; DSH peer ranges in [`docs/compatibility.md`](docs/compatibility.md); originally adapted 2026-11-18 against `0.2.2-rc.4`): the `0.1.7` line replaced the whole settings registration surface (`installSettingsSection` / `SettingsProvider.installSection` / `SettingsNamespace` / `SettingsScope`) with live Config forms, so both halves follow the new contract — a form's namespace is the profile entry id (`memento`), its editable fields are the `.volatile()` ones, and an accepted edit is committed into the running plugin instead of remounting it. The browser half reads that form through `ctx.configForms.get(entryId)` (the `ctx.settingsScope` service is gone). Both halves keep their `installSection` / `settingsScope` branches for the `0.1.2-rc.1`, `0.1.5-alpha.1` and `0.1.6-0` lines the peer range still advertises, and the clause added for that target host (now superseded by the current declaration above) is what made it installable (the range at the time excluded it by semver's prerelease rule). Still no plugin event-registration surface — `KNOWN_SESSION_EVENT_TYPES` does not carry `memory/*`, and `Session.append`'s third argument only carries a `SurfaceIntent` for surface-eligible types, so the audit gate stays adaptive and skips as before (it says so once per process and in `/memory audit`). Type evidence comes from three faces: the local checkout's built types, the pinned published line in `node_modules`, and the browser half under a DOM lib. **Re-verified against `0.2.1-alpha.2`:** every plugin-facing seam this package touches is byte-identical between the two tags (`packages/settings/settings/src/**`, `packages/client/ui-settings/src/**`, `packages/client/ui-slots/src/**`, `packages/client/modules/src/**`, `packages/interaction/user-approval/**`, `vendor/loader/src/**`, `vendor/schemastery/src/**`, `packages/boot/app-boot/src/config-schema/**`), the session format is still v4 with no v4→v5 migration, and `KNOWN_SESSION_EVENT_TYPES` gained only one first-party type — so the adaptive audit gate stays closed and **no code change was needed**. What moved is the pinned dev/test line (`0.2.1-alpha.2`, plus its `pnpm-workspace.yaml` release-age allowlist entries) and the compatibility baseline; `npm test` (201 cases, including the real-Loader composition suite), `typecheck:ci`, coverage, artifact, conformance and five-language gates all pass against it. alpha.2 does add a `plugin:<name>/*`-namespaced `appendPluginRecord` writer, but the host's own `packages/core/session/README.md` forbids out-of-repo callers and the mandatory `plugin:` prefix cannot express `memory/*`, so this package does not adopt it. |
+| Harness | DeepSeek Harness `dsh-v0.3.0-rc.2` (verified 2026-12-15; `engines.dsh` `>=0.2.2-0 <0.4.0-0`; DSH peer ranges in [`docs/compatibility.md`](docs/compatibility.md); originally adapted 2026-11-18 against `0.2.2-rc.4`): the `0.1.7` line replaced the whole settings registration surface (`installSettingsSection` / `SettingsProvider.installSection` / `SettingsNamespace` / `SettingsScope`) with live Config forms, so both halves follow the new contract — a form's namespace is the profile entry id (`memento`), its editable fields are the `.volatile()` ones, and an accepted edit is committed into the running plugin instead of remounting it. The browser half reads that form through `ctx.configForms.get(entryId)` (the `ctx.settingsScope` service is gone). Both halves keep their `installSection` / `settingsScope` branches for the `0.1.2-rc.1`, `0.1.5-alpha.1` and `0.1.6-0` lines the peer range still advertises, and the clause added for that target host (now superseded by the current declaration above) is what made it installable (the range at the time excluded it by semver's prerelease rule). Still no plugin event-registration surface — `KNOWN_SESSION_EVENT_TYPES` does not carry `memory/*`, and `Session.append`'s third argument only carries a `SurfaceIntent` for surface-eligible types, so the audit gate stays adaptive and skips as before (it says so once per process and in `/memory audit`). Type evidence comes from three faces: the local checkout's built types, the pinned published line in `node_modules`, and the browser half under a DOM lib. **Re-verified against `0.2.1-alpha.2`:** every plugin-facing seam this package touches is byte-identical between the two tags (`packages/settings/settings/src/**`, `packages/client/ui-settings/src/**`, `packages/client/ui-slots/src/**`, `packages/client/modules/src/**`, `packages/interaction/user-approval/**`, `vendor/loader/src/**`, `vendor/schemastery/src/**`, `packages/boot/app-boot/src/config-schema/**`), the session format is still v4 with no v4→v5 migration, and `KNOWN_SESSION_EVENT_TYPES` gained only one first-party type — so the adaptive audit gate stays closed and **no code change was needed**. What moved is the pinned dev/test line (`0.2.1-alpha.2`, plus its `pnpm-workspace.yaml` release-age allowlist entries) and the compatibility baseline; `npm test` (201 cases, including the real-Loader composition suite), `typecheck:ci`, coverage, artifact, conformance and five-language gates all pass against it. alpha.2 does add a `plugin:<name>/*`-namespaced `appendPluginRecord` writer, but the host's own `packages/core/session/README.md` forbids out-of-repo callers and the mandatory `plugin:` prefix cannot express `memory/*`, so this package does not adopt it. |
 | Node | `^24.22.3 \|\| >=26.13.1` |
 | Platforms | Windows / macOS / Linux (pure host; no native code, no network) |
 | Model | Any |

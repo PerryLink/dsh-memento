@@ -5,6 +5,12 @@
   "real": true,
   "capturedAt": "2026-12-13",
   "dshVersion": "dsh-v0.3.0-rc.1",
+  "currentVerification": {
+    "dshVersion": "dsh-v0.3.0-rc.2",
+    "verifiedAt": "2026-12-15",
+    "scope": "unit, real-Loader composition, typecheck, client typecheck, coverage, conformance, README and artifact gates",
+    "note": "The screenshots remain the historical 2026-12-13 rc.1 capture; the settings read-only race in blockedSurfaces was fixed in 0.6.0 (late settings service handling)."
+  },
   "surface": "web panel drawer (self-mounted DOM, #dsh-memento-panel / #mem-drawer) and Settings -> dsh-memento (settings.section)",
   "command": [
     "DSH_HOME=$(mktemp -d /tmp/asset-b3a-mm-XXXX) dsh plugin --profile web add <path-to-this-checkout>",
