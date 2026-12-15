@@ -22,6 +22,8 @@ import {
   PANEL_AUDIT_CEILING,
   EXPORT_SCHEMA,
   MAX_IMPORT_ENTRIES,
+  TRACKS,
+  SCOPES,
 } from './lib/constants.mjs'
 import {
   MemoryError,
@@ -29,6 +31,7 @@ import {
   BudgetExceededError,
   EntryNotFoundError,
   AmbiguousMatchError,
+  VersionConflictError,
   WriteDeniedError,
   NoAgentError,
   ProposalNotFoundError,
@@ -41,13 +44,99 @@ import { inspectMemoryText } from './lib/inspect.mjs'
 import { MemoryProtocolCore, PROTOCOL_ID, PROTOCOL_VERSION, PROTOCOL_URI, normalizeTags, validateMemoryEntry, validateExportEnvelope, validateAuditRow, MAX_TAGS_PER_ENTRY, MAX_TAG_LENGTH } from './lib/protocol.mjs'
 import { MemoryAdapterRegistry } from './lib/registry.mjs'
 import { REFERENCE_ADAPTERS } from './lib/adapters.mjs'
-import { renderSnapshot, visibleEntries, visibleProposals } from './lib/snapshot.mjs'
+import { renderSnapshot, renderSnapshotDelta, visibleEntries, visibleProposals } from './lib/snapshot.mjs'
 import { openMemoryStore, resolveDbPath } from './lib/store.mjs'
+import { openJsonMemoryStore } from './lib/store-json.mjs'
 import { workspaceKeyOf, agentKeyOf } from './lib/workspace.mjs'
 import { analyzeCuration } from './lib/curator.mjs'
 import { extractEventText } from './lib/extract.mjs'
+import { tokenizeQuery } from './lib/query.mjs'
 import { EmbeddingProviderRegistry, FakeEmbeddingProvider } from './lib/embedding.mjs'
 import { RetrievalProviderRegistry, SubstringRetriever, VectorRetriever, detectVectorBackend } from './lib/retrieval.mjs'
+import { capturePendingProposal } from './lib/proposals.mjs'
+
+/**
+ * 当前会话的 agent key。DSH 0.3.0 起 agentPreset 的权威来源是 Session projection
+ * （agent-preset/selected 事件），SessionHeader.agentPreset 只是创建时事实；
+ * 服务缺席或尚未产出时回退 header。lib/ 仍保持零 DSH 依赖，解析器由 apply 注入。
+ * @param {import('@deepseek-ai/cordis').Context | undefined} ctx - Cordis 上下文。
+ * @param {MemorySessionLike | null | undefined} session - 会话。
+ * @returns {string} 规范化 agent 键（'' = 共享层）。
+ */
+function resolveAgentKey(ctx, session) {
+  if (ctx !== undefined && ctx !== null && typeof ctx.get === 'function') {
+    const presets = /** @type {{presetForSession?: (session: unknown) => string | null} | undefined} */ (ctx.get('agentPresets'))
+    if (presets !== undefined && presets !== null && typeof presets.presetForSession === 'function') {
+      try {
+        const current = presets.presetForSession(session)
+        if (typeof current === 'string' && current.length > 0) return agentKeyOf(current)
+      } catch {
+        // projection 尚未就绪（测试/导入会话）时保留 header 回退，绝不因作用域读取让插件失败。
+      }
+    }
+  }
+  return agentKeyOf(/** @type {string | undefined} */ (session?.header?.agentPreset))
+}
+
+/**
+ * 会话的读写作用域键。统一由一处解析，避免快照、写路径、提案、recall 各自读 header 产生漂移。
+ * @param {import('@deepseek-ai/cordis').Context | undefined} ctx - Cordis 上下文。
+ * @param {MemorySessionLike | null | undefined} session - 会话。
+ * @returns {{workspaceKey: string, agentKey: string}} 规范化作用域键。
+ */
+function sessionScope(ctx, session) {
+  return {
+    workspaceKey: workspaceKeyOf(/** @type {string | undefined} */ (session?.header?.cwd)),
+    agentKey: resolveAgentKey(ctx, session),
+  }
+}
+
+/**
+ * 从写上下文提取 sessionId（未知值统一成 null）。
+ * @param {{agent?: {session?: {id?: unknown} | null} | null} | undefined} write - 写上下文。
+ * @returns {string | null} sessionId 或 null。
+ */
+function sessionIdOf(write) {
+  const id = write?.agent?.session?.id
+  return typeof id === 'string' ? id : null
+}
+
+/** 任务感知召回的轻量停用词：只去掉最高频噪声，保留可解释的确定性匹配。 */
+const TASK_STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'that', 'this', 'you', 'your', 'are', 'was', 'were', 'have', 'has',
+  'please', 'can', 'could', 'would', 'should', 'about', 'from', 'into', 'then', 'than', 'there',
+  '我们', '你们', '这个', '那个', '一下', '请问', '可以', '如果', '然后', '因为', '所以', '但是',
+  '现在', '需要', '帮我', '请帮', '一个', '如何', '什么', '哪些', '怎么', '就是', '还是',
+])
+
+/**
+ * 把用户 prompt 切成任务召回用的轻量词项：拉丁词取 >=2 字符并去停用词；
+ * 长 CJK 连续段拆成 2-gram（避免整句成一个无法命中的词项）。上限 32 个。
+ * @param {string} prompt - 用户消息文本。
+ * @returns {string[]} 去重词项。
+ */
+function taskRecallTerms(prompt) {
+  /** @type {string[]} */
+  const terms = []
+  const seen = new Set()
+  const add = (/** @type {string} */ term) => {
+    if (terms.length >= 32 || term.length < 2 || TASK_STOP_WORDS.has(term) || seen.has(term)) return
+    seen.add(term)
+    terms.push(term)
+  }
+  for (const token of tokenizeQuery(String(prompt).slice(0, 4000))) {
+    if (terms.length >= 32) break
+    if (/[\u3400-\u9fff]/.test(token)) {
+      if (token.length <= 2) add(token)
+      else {
+        for (let index = 0; index < token.length - 1; index += 1) add(token.slice(index, index + 2))
+      }
+    } else {
+      add(token)
+    }
+  }
+  return terms
+}
 
 /**
  * @typedef {import('./types.js').MemoryEntry} MemoryEntry
@@ -55,11 +144,11 @@ import { RetrievalProviderRegistry, SubstringRetriever, VectorRetriever, detectV
  * @typedef {import('./types.js').MemoryWriteContext} MemoryWriteContext
  * @typedef {import('./types.js').MemorySessionLike} MemorySessionLike
  * @typedef {{track: string, scope: string, used: number, limit: number}} MemoryUsage
- * @typedef {{id: string, kind: string, track: string, scope: string, workspaceKey: string, agentKey: string, text: string, source: string, sessionId: string | null, status: string, createdAt: number, decidedAt: number | null}} MemoryProposal
+ * @typedef {{id: string, kind: string, track: 'user'|'agent', scope: 'user-global'|'workspace', workspaceKey: string, agentKey: string, text: string, source: string, sessionId: string | null, tags: string[], action: 'add'|'replace'|'remove', targetId: string | null, targetVersion: number | null, status: string, createdAt: number, decidedAt: number | null}} MemoryProposal
  * @typedef {{user: {userGlobal: number, workspace: number}, agent: {userGlobal: number, workspace: number}}} BudgetsConfig
  * @typedef {import('@deepseek-ai/dsh-user-approval').ApprovalOutcome} ApprovalOutcome - 审批 seam 的裁决结果（字面量联合）。
  * @typedef {object} StoreHandle - ctx.memory 依赖的 Provider 面。
- * @property {(filter?: {track?: string, scope?: string, text?: string, limit?: number}) => MemoryQueryResult} queryEntries
+ * @property {(filter?: {track?: string, scope?: string, text?: string, limit?: number, bump?: boolean, tags?: string[]}) => MemoryQueryResult} queryEntries
  * @property {() => MemoryEntry[]} listEntries
  * @property {(ids: string[]) => void} bumpRecall
  * @property {(track: string, scope: string, match: string, opts?: {agentKey?: string, workspaceKey?: string}) => MemoryEntry[]} matchCandidates
@@ -84,35 +173,44 @@ import { RetrievalProviderRegistry, SubstringRetriever, VectorRetriever, detectV
  * @property {string} writePolicy
  * @property {Record<string, 'ask'|'auto'|'off'>} [writePolicies]
  * @property {boolean} [unattendedWrites]
+ * @property {boolean} [sharedUserGlobals]
  * @property {number} maxEntriesPerQuery
  * @property {number} commandListLimit
  * @property {number} commandAuditLimit
  * @property {'en'|'zh'} language
- * @property {{enabled: boolean, maxChars: number, maxPending: number}} proposals
+ * @property {{enabled: boolean, maxChars: number, maxPending: number, sources: {goal: boolean, teamTask: boolean, workflow: boolean, feedback: boolean}}} proposals
  * @property {ApprovalLike} approval
  * @property {string} [sourceLabel]
+ * @property {(session: MemorySessionLike | null | undefined) => string} [resolveAgentKey]
+ * @property {(change: import('./types.js').MemoryChangeEvent) => void} [notify] - 成功变更通知（供 ctx.emit('memory/changed') 等消费者接收）。
  * @typedef {object} PluginConfig - apply 的宽松配置形状（cordis loader 已套 schema 默认值）。
  * @property {boolean} [enabled]
  * @property {string} [dbPath]
+ * @property {'sqlite'|'json'} [storageBackend]
  * @property {{user?: {userGlobal?: number, workspace?: number}, agent?: {userGlobal?: number, workspace?: number}}} [budgets]
  * @property {string} [writePolicy]
  * @property {Record<string, string>} [writePolicies]
  * @property {boolean} [unattendedWrites]
+ * @property {boolean} [sharedUserGlobals]
  * @property {'en'|'zh'} [language]
  * @property {number} [snapshotOrder]
+ * @property {'system'|'context'} [snapshotDelivery]
+ * @property {'frozen'|'live'|'delta'} [snapshotRefresh]
+ * @property {number} [snapshotContextOrder]
+ * @property {number} [snapshotDeltaMaxChars]
  * @property {number} [maxEntriesPerQuery]
  * @property {number} [commandListLimit]
  * @property {number} [commandAuditLimit]
- * @property {{historyLimitDefault?: number, snippetCap?: number, snippetChars?: number, windowDays?: number}} [recall]
- * @property {{vector?: boolean}} [retrieval]
+ * @property {{historyLimitDefault?: number, snippetCap?: number, snippetChars?: number, windowDays?: number, historyScope?: 'workspace'|'global', historyAgents?: 'all'|'current', taskAware?: boolean, taskRecallLimit?: number, taskRecallMaxChars?: number}} [recall]
+ * @property {{vector?: boolean, embeddingId?: string}} [retrieval]
  * @property {number} [panelEntriesLimit]
  * @property {number} [panelAuditLimit]
  * @property {number} [auditRetentionDays]
- * @property {{enabled?: boolean, maxChars?: number, maxPending?: number}} [proposals]
+ * @property {{enabled?: boolean, maxChars?: number, maxPending?: number, sources?: {goal?: boolean, teamTask?: boolean, workflow?: boolean, feedback?: boolean}}} [proposals]
  * @property {{enabled?: boolean}} [panel]
  * @typedef {{action: string, track: string, scope: string, text: string, count?: number, source?: string}} WritePayload
  * @typedef {{agent?: {session?: MemorySessionLike | null} | null, callId?: unknown, signal?: AbortSignal}} AskWrite
- * @typedef {{track: string, scope: string, text: string}} PublicEntry
+ * @typedef {{id: string, track: string, scope: string, text: string, source: string, tags: string[], version: number, sessionId: string | null}} PublicEntry
  * @typedef {object} MemoryToolValue - memory 工具规范结果形状。
  * @property {boolean} ok
  * @property {string} action
@@ -144,6 +242,15 @@ export const DEFAULT_BUDGETS = Object.freeze({
 
 /** 快照段注入顺序：harness identity(-100) 之后、persona(0) 之前（负数=靠前）。 */
 export const DEFAULT_SNAPSHOT_ORDER = -50
+
+/** 快照投递面：system = 现有 systemPrompt.section；context = 0.3.0 runtime context。 */
+export const DEFAULT_SNAPSHOT_DELIVERY = 'system'
+
+/** 快照刷新策略：frozen = 会话首次 assemble 冻结（前缀缓存稳定）；live = 每次都重算。 */
+export const DEFAULT_SNAPSHOT_REFRESH = 'frozen'
+
+/** runtime context 段的顺序（host 自带 context 在 100..220）。 */
+export const DEFAULT_SNAPSHOT_CONTEXT_ORDER = 300
 
 /**
  * 给一个字段 schema 打开「实时引用」（宿主支持 `.volatile()` 时）。
@@ -182,29 +289,36 @@ function liveField(schema) {
  * 在加载期与运行期响亮拒绝。
  * @typedef {object} Config
  * @property {boolean} [enabled] 整体开关；false 时工具/注入/服务/审批 answerer 全部消失。
- * @property {string} [dbPath] 记忆库路径；空 = $DSH_HOME/dsh-memento/memory.db（变更时重开 store，即时生效）。
+ * @property {'sqlite'|'json'} [storageBackend] 存储后端（默认 sqlite；json = 单文档 JSON + 内存 SQLite 查询语义；变更时重开 store，即时生效）。
+ * @property {string} [dbPath] 记忆库路径；空 = $DSH_HOME/dsh-memento/memory.db（SQLite）或 memory.json（JSON 后端）；变更时重开 store，即时生效。
  * @property {{user: {userGlobal: number, workspace: number}, agent: {userGlobal: number, workspace: number}}} [budgets]
  *   每轨每层硬字符预算（热生效）。
  * @property {'ask'|'auto'|'off'} [writePolicy] 写审批策略；模型不可见、不可改（热生效）。
  * @property {Record<string, 'ask'|'auto'|'off'>} [writePolicies] 粒度写策略（键 `track/scope` 或 `source:<name>`；未命中回退 writePolicy；热生效）。
  * @property {boolean} [unattendedWrites] 无人值守写模式（默认 false；热生效）：true 时记忆写在插件层按 writePolicy 自决（auto→放行、off→拒绝、ask→失败封闭），不经审批 seam，面向 ApprovalPolicy=never（完全权限/headless）部署；模型不可见、不可改。
+ * @property {boolean} [sharedUserGlobals] user/user-global 写入是否落到共享层（agentKey=''；默认 false，保持按当前 agentPreset 隔离；热生效）。
  * @property {'en'|'zh'} [language] 模型可见文案与命令输出语言（默认 en；命令/快照/面板热生效，工具描述注册期固定）。
  * @property {number} [snapshotOrder] 快照段注入顺序（默认 -50，靠前负值；重载 DSH 后生效）。
+ * @property {'system'|'context'} [snapshotDelivery] 快照投递面：system = systemPrompt 段（默认）；context = runtime context（0.3.0 的 systemPrompt.context；重载后生效）。
+ * @property {'frozen'|'live'|'delta'} [snapshotRefresh] 快照刷新策略：frozen = 每会话首次 assemble 冻结（默认）；live = 每次 assemble 重算；delta = 冻结 baseline + runtime-context delta（重载后生效）。
+ * @property {number} [snapshotContextOrder] context 投递时的 runtime context 顺序（默认 300；重载后生效）。
+ * @property {number} [snapshotDeltaMaxChars] delta 快照文本上限（默认 2000；超出截断；重载后生效）。
  * @property {number} [maxEntriesPerQuery] query 默认返回条目上限（显式 limit 可超出，Provider 硬钳 1000；热生效）。
  * @property {number} [commandListLimit] /memory list|query 单次渲染条目上限（默认 50；热生效）。
  * @property {number} [commandAuditLimit] /memory audit 单次渲染审计行上限（默认 10；热生效）。
- * @property {{historyLimitDefault?: number, snippetCap?: number, snippetChars?: number, windowDays?: number}} [recall]
- *   memory_recall 历史段默认值（默认 8/5/300/30；热生效）。
- * @property {{vector?: boolean}} [retrieval] 语义召回开关（默认 false：substring 主路径；变更时拆旧装新检索器，即时生效）。
+ * @property {{historyLimitDefault?: number, snippetCap?: number, snippetChars?: number, windowDays?: number, historyScope?: 'workspace'|'global', historyAgents?: 'all'|'current', taskAware?: boolean, taskRecallLimit?: number, taskRecallMaxChars?: number}} [recall]
+ *   memory_recall 历史段默认值（默认 8/5/300/30；historyScope 默认 workspace；historyAgents 默认 all；热生效）。
+ * @property {{vector?: boolean, embeddingId?: string}} [retrieval] 语义召回开关与所选 embedding provider id（默认 false / 'fake-hash'；变更时拆旧装新检索器，即时生效）。
  * @property {number} [panelEntriesLimit] 面板条目页上限与钳制（默认 200；热生效）。
  * @property {number} [panelAuditLimit] 面板审计默认条数（默认 20；上限 200 为协议常量；热生效）。
  * @property {number} [auditRetentionDays] 审计保留天数（默认 0 = 不限；变更时随 dbPath 重开 store，即时生效）。
- * @property {{enabled?: boolean, maxChars?: number, maxPending?: number}} [proposals]
+ * @property {{enabled?: boolean, maxChars?: number, maxPending?: number, sources?: {goal?: boolean, teamTask?: boolean, workflow?: boolean, feedback?: boolean}}} [proposals]
  *   auto-capture 压缩记忆提案（默认 true / 2000 / 8；热生效）。
  * @property {{enabled?: boolean}} [panel] Web 面板悬浮窗（热生效；false 时面板入口按钮消失，仅记忆面板，设置卡片不受影响）。
  */
 const SHARED_CONFIG_FIELDS = {
   dbPath: liveField(Schema.string().default('')),
+  storageBackend: liveField(Schema.union(['sqlite', 'json']).default('sqlite')),
   budgets: liveField(Schema.object({
     user: Schema.object({
       userGlobal: Schema.number().step(1).min(1).default(DEFAULT_BUDGETS.user.userGlobal),
@@ -218,8 +332,13 @@ const SHARED_CONFIG_FIELDS = {
   writePolicy: liveField(Schema.union(['ask', 'auto', 'off']).default('ask')),
   writePolicies: liveField(Schema.dict(Schema.union(['ask', 'auto', 'off'])).default({})),
   unattendedWrites: liveField(Schema.boolean().default(false)),
+  sharedUserGlobals: liveField(Schema.boolean().default(false)),
   language: liveField(Schema.union(['en', 'zh']).default('en')),
   snapshotOrder: liveField(Schema.number().default(DEFAULT_SNAPSHOT_ORDER)),
+  snapshotDelivery: liveField(Schema.union(['system', 'context']).default(DEFAULT_SNAPSHOT_DELIVERY)),
+  snapshotRefresh: liveField(Schema.union(['frozen', 'live', 'delta']).default(DEFAULT_SNAPSHOT_REFRESH)),
+  snapshotContextOrder: liveField(Schema.number().default(DEFAULT_SNAPSHOT_CONTEXT_ORDER)),
+  snapshotDeltaMaxChars: liveField(Schema.number().step(1).min(1).default(2000)),
   maxEntriesPerQuery: liveField(Schema.number().step(1).min(1).default(20)),
   commandListLimit: liveField(Schema.number().step(1).min(1).default(50)),
   commandAuditLimit: liveField(Schema.number().step(1).min(1).default(10)),
@@ -228,9 +347,15 @@ const SHARED_CONFIG_FIELDS = {
     snippetCap: Schema.number().step(1).min(1).default(5),
     snippetChars: Schema.number().step(1).min(1).default(300),
     windowDays: Schema.number().step(1).min(1).default(30),
+    historyScope: Schema.union(['workspace', 'global']).default('workspace'),
+    historyAgents: Schema.union(['all', 'current']).default('all'),
+    taskAware: Schema.boolean().default(false),
+    taskRecallLimit: Schema.number().step(1).min(1).default(3),
+    taskRecallMaxChars: Schema.number().step(1).min(1).default(800),
   })),
   retrieval: liveField(Schema.object({
     vector: Schema.boolean().default(false),
+    embeddingId: Schema.string().default('fake-hash'),
   })),
   panelEntriesLimit: liveField(Schema.number().step(1).min(1).default(200)),
   panelAuditLimit: liveField(Schema.number().step(1).min(1).default(20)),
@@ -239,6 +364,12 @@ const SHARED_CONFIG_FIELDS = {
     enabled: Schema.boolean().default(true),
     maxChars: Schema.number().step(1).min(1).default(2000),
     maxPending: Schema.number().step(1).min(1).default(8),
+    sources: Schema.object({
+      goal: Schema.boolean().default(false),
+      teamTask: Schema.boolean().default(false),
+      workflow: Schema.boolean().default(false),
+      feedback: Schema.boolean().default(false),
+    }),
   })),
 }
 
@@ -412,6 +543,7 @@ export class MemoryService extends MemoryProtocolCore {
       writePolicy: deps.writePolicy,
       defaultQueryLimit: deps.maxEntriesPerQuery,
       sourceLabel: deps.sourceLabel,
+      ...(deps.resolveAgentKey === undefined ? {} : { resolveAgentKey: deps.resolveAgentKey }),
       // unattendedWrites=true：插件层按 writePolicy 自决（不经审批 seam，面向 never/headless）；
       // 否则沿用审批门（ctx.approval.request，waterfall answerer 按 writePolicy 裁决）。
       gate: (payload, write) => {
@@ -435,6 +567,177 @@ export class MemoryService extends MemoryProtocolCore {
     this.language = deps.language
     this.unattendedState = unattended
     this.proposals = deps.proposals
+    this.sharedUserGlobals = deps.sharedUserGlobals === true
+    this.notify = deps.notify ?? (() => {})
+  }
+
+  /**
+   * 成功写后的 Cordis 通知。监听者异常不能反向破坏已经提交的写/审批结果。
+   * @param {import('./types.js').MemoryChangeEvent} change - 变更描述。
+   * @returns {void}
+   */
+  #notifyChange(change) {
+    try {
+      this.notify(change)
+    } catch (error) {
+      console.warn(`dsh-memento: memory/changed listener failed: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  /**
+   * user/user-global 的可选共享策略：Config.sharedUserGlobals=true 且调用方没有显式
+   * agentKey 时，写入共享层（agentKey=''）而不是当前 preset 层。显式 agentKey 永远优先。
+   * @param {any} input - 写/提案输入。
+   * @returns {any} 可能带 agentKey:'' 的输入。
+   */
+  #sharedPolicy(input) {
+    if (!this.sharedUserGlobals) return input
+    if (input.track !== 'user' || input.scope !== 'user-global') return input
+    if (input.agentKey !== undefined) return input
+    return { ...input, agentKey: '' }
+  }
+
+  /**
+   * 成功新增条目（审批门仍由 MemoryProtocolCore 内部强制）。
+   * @param {object} input - MemoryEntryInput。
+   * @param {import('./types.js').MemoryWriteContext} write - 写上下文。
+   * @returns {Promise<{entry: MemoryEntry, usage: {track: string, scope: string, used: number, limit: number}}>}。
+   */
+  async add(input, write) {
+    const result = await super.add(this.#sharedPolicy(input), write)
+    this.#notifyChange({ action: 'add', entry: result.entry, sessionId: sessionIdOf(write) })
+    return result
+  }
+
+  /**
+   * 成功替换条目。
+   * @param {object} input - replace 输入。
+   * @param {import('./types.js').MemoryWriteContext} write - 写上下文。
+   * @returns {Promise<{previous: MemoryEntry, entry: MemoryEntry, usage: {track: string, scope: string, used: number, limit: number}}>}。
+   */
+  async replace(input, write) {
+    const result = await super.replace(this.#sharedPolicy(input), write)
+    this.#notifyChange({ action: 'replace', previous: result.previous, entry: result.entry, sessionId: sessionIdOf(write) })
+    return result
+  }
+
+  /**
+   * 成功删除条目。
+   * @param {object} input - remove 输入。
+   * @param {import('./types.js').MemoryWriteContext} write - 写上下文。
+   * @returns {Promise<{entry: MemoryEntry, usage: {track: string, scope: string, used: number, limit: number}}>}。
+   */
+  async remove(input, write) {
+    const result = await super.remove(this.#sharedPolicy(input), write)
+    this.#notifyChange({ action: 'remove', entry: result.entry, sessionId: sessionIdOf(write) })
+    return result
+  }
+
+  /**
+   * 成功整合条目。
+   * @param {object} input - consolidate 输入。
+   * @param {import('./types.js').MemoryWriteContext} write - 写上下文。
+   * @returns {Promise<{removed: MemoryEntry[], entry: MemoryEntry, usage: {track: string, scope: string, used: number, limit: number}}>}。
+   */
+  async consolidate(input, write) {
+    const result = await super.consolidate(this.#sharedPolicy(input), write)
+    this.#notifyChange({ action: 'consolidate', removed: result.removed, entry: result.entry, sessionId: sessionIdOf(write) })
+    return result
+  }
+
+  /**
+   * 成功批量 seed。
+   * @param {object[]} inputs - 条目输入。
+   * @param {import('./types.js').MemoryWriteContext} write - 写上下文。
+   * @returns {Promise<{added: number, entries: MemoryEntry[]}>}。
+   */
+  async seed(inputs, write) {
+    const result = await super.seed(Array.isArray(inputs) ? inputs.map((input) => this.#sharedPolicy(input)) : inputs, write)
+    this.#notifyChange({ action: 'seed', entries: result.entries, sessionId: sessionIdOf(write) })
+    return result
+  }
+
+  /**
+   * 公共提案入口：只登记 pending proposal，不写记忆、不走审批门；批准后才走
+   * MemoryProtocolCore 的写方法。其它插件（goal/workflow/外部导入器）可以在这里提交候选。
+   * 未传 write 时必须显式给 workspaceKey（scope=workspace）或使用 user-global。
+   * @param {{track?: 'user'|'agent', scope?: 'user-global'|'workspace', text?: string, source?: string, workspaceKey?: string, agentKey?: string, tags?: string[], action?: 'add'|'replace'|'remove', targetId?: string | null, targetVersion?: number | null}} input - 提案内容；replace/remove 会从目标条目推导/校验 track、scope、workspaceKey、agentKey 与 targetVersion。
+   * @param {import('./types.js').MemoryWriteContext} [write] - 可选写上下文（提供会话作用域与时序）。
+   * @returns {MemoryProposal}。
+   */
+  propose(input, write = undefined) {
+    const session = write?.agent?.session ?? undefined
+    const action = input.action ?? 'add'
+    const target = (action === 'replace' || action === 'remove') && typeof input.targetId === 'string'
+      ? this.store.entryById(input.targetId)
+      : undefined
+    if (action === 'replace' || action === 'remove') {
+      if (typeof input.targetId !== 'string' || input.targetId.length === 0) {
+        throw new InvalidInputError(`proposal action=${action} requires a targetId`)
+      }
+      if (target === undefined) {
+        throw new InvalidInputError(`proposal target entry ${JSON.stringify(input.targetId)} was not found`)
+      }
+      if (input.track !== undefined && input.track !== target.track) {
+        throw new InvalidInputError(`proposal target is ${target.track}/${target.scope}, not ${input.track}/${input.scope ?? target.scope}`)
+      }
+      if (input.scope !== undefined && input.scope !== target.scope) {
+        throw new InvalidInputError(`proposal target is ${target.track}/${target.scope}, not ${target.track}/${input.scope}`)
+      }
+      if (input.workspaceKey !== undefined && input.workspaceKey !== target.workspaceKey) {
+        throw new InvalidInputError('proposal target is in a different workspaceKey')
+      }
+      if (input.agentKey !== undefined && input.agentKey !== target.agentKey) {
+        throw new InvalidInputError('proposal target is in a different agentKey')
+      }
+      if (input.targetVersion !== undefined && input.targetVersion !== null && input.targetVersion !== target.version) {
+        throw new VersionConflictError({ id: target.id, expectedVersion: input.targetVersion, actualVersion: target.version })
+      }
+    }
+    const track = target?.track ?? input.track
+    const scope = target?.scope ?? input.scope
+    if (track === undefined || scope === undefined) {
+      throw new InvalidInputError('propose requires track and scope for action=add')
+    }
+    let workspaceKey = target?.workspaceKey ?? input.workspaceKey ?? (session === undefined ? undefined : workspaceKeyOf(/** @type {string | undefined} */ (session.header?.cwd)))
+    const shared = action === 'add'
+      && this.sharedUserGlobals === true
+      && track === 'user'
+      && scope === 'user-global'
+      && input.agentKey === undefined
+    let agentKey = input.agentKey
+    if (action === 'add' && agentKey === undefined && session !== undefined) {
+      if (typeof this.resolveAgentKey === 'function') {
+        const resolved = this.resolveAgentKey(session)
+        if (typeof resolved === 'string') agentKey = resolved
+      }
+      if (agentKey === undefined) agentKey = agentKeyOf(/** @type {string | undefined} */ (session.header?.agentPreset))
+    }
+    if (action === 'add' && scope === 'workspace' && (typeof workspaceKey !== 'string' || workspaceKey.length === 0)) {
+      throw new InvalidInputError('propose with scope=workspace requires a session or an explicit workspaceKey')
+    }
+    if (target !== undefined) {
+      workspaceKey = target.workspaceKey
+      agentKey = target.agentKey
+    }
+    if (shared) agentKey = ''
+    const proposalText = action === 'remove' && (typeof input.text !== 'string' || input.text.trim().length === 0)
+      ? /** @type {string} */ (target?.text ?? '')
+      : input.text
+    const created = capturePendingProposal(this.store, this.proposals, {
+      track,
+      scope,
+      text: proposalText,
+      tags: input.tags,
+      action: input.action,
+      targetId: input.targetId,
+      targetVersion: target === undefined ? input.targetVersion : target.version,
+      source: input.source ?? this.sourceLabel,
+      ...(workspaceKey === undefined ? {} : { workspaceKey }),
+      ...(agentKey === undefined ? {} : { agentKey }),
+    })
+    this.#notifyChange({ action: 'propose', proposal: created, sessionId: sessionIdOf(write) })
+    return created
   }
 }
 
@@ -452,59 +755,6 @@ function toToolError(/** @type {unknown} */ error) {
     }
   }
   return { code: 'INTERNAL', message: error instanceof Error ? error.message : String(error) }
-}
-
-/**
- * 手动/程序化捕获一条待审批提案（与原生压缩解耦——bili 等禁用原生压缩的环境也能用）。
- * 与 compaction 自动捕获不同：disabled / 空文本 / 队列满都会**响亮抛错**，绝不静默丢弃。
- * 提案不会直接写入记忆；需经 /memory proposals approve 或面板审批后才落盘。
- * @param {StoreHandle} store - 存储句柄。
- * @param {{enabled: boolean, maxChars: number, maxPending: number}} proposalsConfig - Config.proposals。
- * @param {{track: string, scope: string, text: string, source?: string, workspaceKey?: string, agentKey?: string}} input - 提案内容。
- * @returns {MemoryProposal} 新建的待审批提案。
- */
-function capturePendingProposal(store, proposalsConfig, input) {
-  const config = proposalsConfig ?? { enabled: true, maxChars: 2000, maxPending: 8 }
-  if (config.enabled === false) {
-    throw new InvalidInputError('proposals are disabled (Config.proposals.enabled=false)')
-  }
-  const raw = typeof input.text === 'string' ? input.text : ''
-  if (raw.trim().length === 0) {
-    throw new InvalidInputError('proposal text must be a non-empty string')
-  }
-  const pending = /** @type {MemoryProposal[]} */ (store.proposalList('pending', config.maxPending))
-  if (pending.length >= config.maxPending) {
-    throw new InvalidInputError(`proposal queue is full (maxPending=${config.maxPending}); approve or dismiss existing proposals first`)
-  }
-  const text = raw.length > config.maxChars ? raw.slice(0, config.maxChars) : raw
-  const created = /** @type {MemoryProposal | null} */ (store.proposalUpsert({
-    kind: 'manual',
-    track: input.track,
-    scope: input.scope,
-    workspaceKey: input.workspaceKey,
-    agentKey: input.agentKey,
-    text,
-    source: input.source ?? 'manual',
-    sessionId: null,
-  }))
-  if (created === null) {
-    throw new InvalidInputError('proposal was not created (idempotency collision); retry')
-  }
-  try {
-    store.auditAppend({
-      action: 'proposal',
-      track: created.track,
-      scope: created.scope,
-      entryId: created.id,
-      text: created.text,
-      outcome: 'pending',
-      source: input.source ?? 'manual',
-      sessionId: null,
-    })
-  } catch {
-    // 审计失败不影响提案创建（与 compaction 路径一致：best-effort）。
-  }
-  return created
 }
 
 /** 记忆工具描述：内嵌 Save/Skip 行为指引（学 Hermes 官方 memory.md 清单）。en 为源文，zh 为对应译文。 */
@@ -543,6 +793,10 @@ const MEMORY_TOOL_PARAMETERS = {
     scope: 'Layer. Defaults to "workspace". user-global applies to every workspace; workspace applies only to this working directory.',
     text: 'add/replace: the exact entry text. query: single term = case-insensitive substring; multiple terms = all must appear (order-independent).',
     match: 'replace/remove: a UNIQUE case-insensitive substring of the existing entry to target.',
+    id: 'replace/remove: exact entry id to target (takes precedence over match). query: fetch only this id.',
+    expectedVersion: 'replace/remove: optimistic concurrency guard; fail with VERSION_CONFLICT if the entry version differs.',
+    includeId: 'query: include entry ids and versions in the rendered text for follow-up id/version writes.',
+    proposalAction: 'propose: add (default) queues a new entry; replace/remove queue an action targeting id (with optional expectedVersion) for approval.',
     matches: 'consolidate: 1..20 UNIQUE case-insensitive substrings of the entries to merge into the new text.',
     limit: 'query: maximum entries to return (default 20; hard-capped at 1000).',
     tags: 'Optional short labels for the entry (e.g. ["project-x", "decision"]). At most 16 tags, each at most 32 characters; applies to add/replace/consolidate.',
@@ -553,6 +807,10 @@ const MEMORY_TOOL_PARAMETERS = {
     scope: '层。默认 "workspace"。user-global 对所有工作区生效；workspace 只对当前工作目录生效。',
     text: 'add/replace：完整条目文本。query：单词按子串；多词要求全部出现（顺序无关）、大小写不敏感。',
     match: 'replace/remove：目标条目的唯一大小写不敏感子串。',
+    id: 'replace/remove：按精确条目 id 定位（优先于 match）；query：只查该 id。',
+    expectedVersion: 'replace/remove：乐观并发保护；条目版本不符时以 VERSION_CONFLICT 失败。',
+    includeId: 'query：在渲染文本中带上条目 id 与版本，便于后续按 id/version 写入。',
+    proposalAction: 'propose：add（默认）登记新条目；replace/remove 登记针对 id（可带 expectedVersion）的待审批动作。',
     matches: 'consolidate：要并入新文本的 1..20 个唯一大小写不敏感子串。',
     limit: 'query：最多返回条数（默认 20；硬钳 1000）。',
     tags: '可选短标签（如 ["project-x", "decision"]）。最多 16 个、每个最多 32 字符；用于 add/replace/consolidate。',
@@ -564,9 +822,10 @@ const MEMORY_TOOL_PARAMETERS = {
  * ok:false + 结构化 error，基础设施失败才抛出（isError）。
  * @param {MemoryService} service - ctx.memory。
  * @param {'en'|'zh'} [language] - 'en' | 'zh'。
+ * @param {import('@deepseek-ai/cordis').Context} [ctx] - Cordis 上下文（解析当前 agentPreset projection）。
  * @returns {object} 工具定义。
  */
-export function makeMemoryTool(service, language = 'en') {
+export function makeMemoryTool(service, language = 'en', ctx = undefined) {
   const parameters = MEMORY_TOOL_PARAMETERS[language] ?? MEMORY_TOOL_PARAMETERS.en
   return defineTool({
     name: 'memory',
@@ -595,6 +854,23 @@ export function makeMemoryTool(service, language = 'en') {
       match: {
         type: 'string',
         description: parameters.match,
+      },
+      id: {
+        type: 'string',
+        description: parameters.id,
+      },
+      expectedVersion: {
+        type: 'integer',
+        description: parameters.expectedVersion,
+      },
+      includeId: {
+        type: 'boolean',
+        description: parameters.includeId,
+      },
+      proposalAction: {
+        type: 'string',
+        enum: ['add', 'replace', 'remove'],
+        description: parameters.proposalAction,
       },
       matches: {
         type: 'array',
@@ -628,6 +904,8 @@ export function makeMemoryTool(service, language = 'en') {
               text: { type: 'string', required: true },
               source: { type: 'string', required: true },
               tags: { type: 'array', items: { type: 'string' }, required: true },
+              version: { type: 'integer', required: true },
+              sessionId: { oneOf: [{ type: 'string' }, { type: 'null' }], required: true },
             },
           },
           removed: {
@@ -657,6 +935,8 @@ export function makeMemoryTool(service, language = 'en') {
               kind: { type: 'string', required: true },
               track: { type: 'string', required: true },
               scope: { type: 'string', required: true },
+              action: { type: 'string', required: true, enum: ['add', 'replace', 'remove'] },
+              tags: { type: 'array', items: { type: 'string' }, required: true },
               status: { type: 'string', required: true },
             },
           },
@@ -672,6 +952,8 @@ export function makeMemoryTool(service, language = 'en') {
                 text: { type: 'string', required: true },
                 source: { type: 'string', required: true },
                 tags: { type: 'array', items: { type: 'string' }, required: true },
+                version: { type: 'integer', required: true },
+                sessionId: { oneOf: [{ type: 'string' }, { type: 'null' }], required: true },
               },
             },
           },
@@ -722,19 +1004,22 @@ export function makeMemoryTool(service, language = 'en') {
       try {
         switch (args.action) {
           case 'query': {
+            const scope = sessionScope(ctx, exec.agent?.session)
             const result = service.query(
               {
                 ...(args.track === undefined ? {} : { track: args.track }),
                 ...(args.scope === undefined ? {} : { scope: args.scope }),
                 ...(args.text === undefined ? {} : { text: args.text }),
+                ...(args.id === undefined ? {} : { id: args.id }),
+                ...(args.tags === undefined ? {} : { tags: args.tags }),
                 ...(args.limit === undefined ? {} : { limit: args.limit }),
               },
               {
                 sessionId: exec.agent?.session?.id,
                 session: exec.agent?.session,
                 // 会话内读按可见集过滤（共享 + 本 agent + 本 cwd 工作区），与冻结快照同一语义。
-                agentKey: agentKeyOf(/** @type {string | undefined} */ (exec.agent?.session?.header?.agentPreset)),
-                workspaceKey: workspaceKeyOf(/** @type {string | undefined} */ (exec.agent?.session?.header?.cwd)),
+                agentKey: scope.agentKey,
+                workspaceKey: scope.workspaceKey,
               },
             )
             return {
@@ -763,7 +1048,8 @@ export function makeMemoryTool(service, language = 'en') {
               {
                 track: args.track ?? 'user',
                 scope: args.scope ?? 'workspace',
-                match: args.match,
+                ...(args.id === undefined ? { match: args.match } : { id: args.id }),
+                ...(args.expectedVersion === undefined ? {} : { expectedVersion: args.expectedVersion }),
                 text: args.text,
                 source: 'memory-tool',
                 ...(args.tags === undefined ? {} : { tags: args.tags }),
@@ -783,7 +1069,8 @@ export function makeMemoryTool(service, language = 'en') {
               {
                 track: args.track ?? 'user',
                 scope: args.scope ?? 'workspace',
-                match: args.match,
+                ...(args.id === undefined ? { match: args.match } : { id: args.id }),
+                ...(args.expectedVersion === undefined ? {} : { expectedVersion: args.expectedVersion }),
               },
               write,
             )
@@ -810,16 +1097,29 @@ export function makeMemoryTool(service, language = 'en') {
             }
           }
           case 'propose': {
-            const created = capturePendingProposal(service.store, service.proposals, {
-              track: args.track ?? 'agent',
-              scope: args.scope ?? 'workspace',
+            const proposalAction = args.proposalAction ?? 'add'
+            const created = service.propose({
+              ...(args.track === undefined ? (proposalAction === 'add' ? { track: 'agent' } : {}) : { track: args.track }),
+              ...(args.scope === undefined ? (proposalAction === 'add' ? { scope: 'workspace' } : {}) : { scope: args.scope }),
               text: args.text,
               source: 'memory-tool',
-            })
+              action: proposalAction,
+              targetId: args.id,
+              targetVersion: args.expectedVersion,
+              ...(args.tags === undefined ? {} : { tags: args.tags }),
+            }, write)
             return {
               action: 'propose',
               ok: true,
-              proposal: { id: created.id, kind: created.kind, track: created.track, scope: created.scope, status: created.status },
+              proposal: {
+                id: created.id,
+                kind: created.kind,
+                track: created.track,
+                scope: created.scope,
+                action: created.action,
+                tags: created.tags,
+                status: created.status,
+              },
             }
           }
           default: {
@@ -845,16 +1145,18 @@ function publicEntry(/** @type {MemoryEntry} */ entry) {
     text: entry.text,
     source: entry.source,
     tags: entry.tags,
+    version: entry.version,
+    sessionId: entry.sessionId,
   }
 }
 
 /**
  * 工具结果渲染（纯函数）。
- * @param {object} _args - 调用参数（未用）。
+ * @param {{includeId?: boolean}} args - 调用参数（includeId 控制是否渲染 id/version）。
  * @param {object} value - 规范 JSON 结果。
  * @returns {Array<{type: 'text', text: string}>} 模型可见文本。
  */
-export function renderMemoryResult(/** @type {object} */ _args, /** @type {MemoryToolValue} */ value) {
+export function renderMemoryResult(/** @type {{includeId?: boolean}} */ args, /** @type {MemoryToolValue} */ value) {
   if (!value.ok) {
     return [{ type: 'text', text: `memory ${value.action} failed: ${value.error.message}` }]
   }
@@ -864,7 +1166,7 @@ export function renderMemoryResult(/** @type {object} */ _args, /** @type {Memor
         type: 'text',
         text: value.entries.length === 0
           ? 'memory query: no entries matched'
-          : `memory query: ${value.entries.length} match${value.entries.length === 1 ? '' : 'es'}${value.truncated ? ` (of ${value.total} total; refine the filter for more)` : ''}\n${value.entries.map((entry) => `- [${entry.track}/${entry.scope}] ${entry.text}`).join('\n')}`,
+          : `memory query: ${value.entries.length} match${value.entries.length === 1 ? '' : 'es'}${value.truncated ? ` (of ${value.total} total; refine the filter for more)` : ''}\n${value.entries.map((entry) => `- [${entry.track}/${entry.scope}]${args?.includeId === true ? ` id=${entry.id} v${entry.version}` : ''} ${entry.text}`).join('\n')}`,
       }]
     case 'add':
       return [{ type: 'text', text: `memory entry added (${value.entry.track}/${value.entry.scope}): ${value.entry.text}\nbudget: ${value.usage.used}/${value.usage.limit} chars used` }]
@@ -882,6 +1184,18 @@ export function renderMemoryResult(/** @type {object} */ _args, /** @type {Memor
 }
 
 /**
+ * 按 Config.storageBackend 打开 Store：sqlite 主路径或 JSON 单文档后端。
+ * @param {string} dbPath - Config.dbPath。
+ * @param {'sqlite'|'json'} backend - Config.storageBackend。
+ * @param {{retentionDays?: number}} options - 审计保留天数。
+ * @returns {StoreHandle} Store 句柄。
+ */
+function openStoreForConfig(dbPath, backend, options) {
+  const resolved = resolveDbPath(dbPath, process.env.DSH_HOME, backend)
+  return backend === 'json' ? /** @type {StoreHandle} */ (openJsonMemoryStore(resolved, options)) : openMemoryStore(resolved, options)
+}
+
+/**
  * 插件挂载。enabled:false 时不注册任何东西（工具/注入/服务/审批 answerer
  * 整体消失，不留半残状态）；库损坏/迁移失败/非法配置在加载期响亮抛错（S5）。
  * 缺省字段在此显式补默认（与 Config schema 的默认值同源，DEFAULT_* 常量）。
@@ -893,21 +1207,27 @@ export function renderMemoryResult(/** @type {object} */ _args, /** @type {Memor
  * @typedef {object} MemoryRuntimeValues
  * @property {boolean} enabled
  * @property {string} dbPath
+ * @property {'sqlite'|'json'} storageBackend
  * @property {{user: {userGlobal: number, workspace: number}, agent: {userGlobal: number, workspace: number}}} budgets
  * @property {'ask'|'auto'|'off'} writePolicy
  * @property {Record<string, 'ask'|'auto'|'off'>} writePolicies
  * @property {boolean} unattendedWrites
+ * @property {boolean} sharedUserGlobals
  * @property {'en'|'zh'} language
  * @property {number} snapshotOrder
+ * @property {'system'|'context'} snapshotDelivery
+ * @property {'frozen'|'live'|'delta'} snapshotRefresh
+ * @property {number} snapshotContextOrder
+ * @property {number} snapshotDeltaMaxChars
  * @property {number} maxEntriesPerQuery
  * @property {number} commandListLimit
  * @property {number} commandAuditLimit
- * @property {{historyLimitDefault: number, snippetCap: number, snippetChars: number, windowDays: number}} recall
- * @property {{vector: boolean}} retrieval
+ * @property {{historyLimitDefault: number, snippetCap: number, snippetChars: number, windowDays: number, historyScope: 'workspace'|'global', historyAgents: 'all'|'current', taskAware: boolean, taskRecallLimit: number, taskRecallMaxChars: number}} recall
+ * @property {{vector: boolean, embeddingId: string}} retrieval
  * @property {number} panelEntriesLimit
  * @property {number} panelAuditLimit
  * @property {number} auditRetentionDays
- * @property {{enabled: boolean, maxChars: number, maxPending: number}} proposals
+ * @property {{enabled: boolean, maxChars: number, maxPending: number, sources: {goal: boolean, teamTask: boolean, workflow: boolean, feedback: boolean}}} proposals
  * @property {{enabled: boolean}} panel
  * @property {import('./lib/retrieval.mjs').RetrievalProvider | null} [retriever] - 当前向量检索器（vector 开启且探测到 embedding 时非空；运行面非配置面）。
  */
@@ -920,6 +1240,7 @@ function resolveComposed(config) {
   return {
     enabled: config.enabled ?? true,
     dbPath: config.dbPath ?? '',
+    storageBackend: /** @type {'sqlite'|'json'} */ (config.storageBackend ?? 'sqlite'),
     budgets: {
       user: {
         userGlobal: config.budgets?.user?.userGlobal ?? DEFAULT_BUDGETS.user.userGlobal,
@@ -933,8 +1254,13 @@ function resolveComposed(config) {
     writePolicy: /** @type {'ask'|'auto'|'off'} */ (config.writePolicy ?? 'ask'),
     writePolicies: /** @type {Record<string, 'ask'|'auto'|'off'>} */ (config.writePolicies ?? {}),
     unattendedWrites: config.unattendedWrites ?? false,
+    sharedUserGlobals: config.sharedUserGlobals ?? false,
     language: config.language ?? 'en',
     snapshotOrder: config.snapshotOrder ?? DEFAULT_SNAPSHOT_ORDER,
+    snapshotDelivery: /** @type {'system'|'context'} */ (config.snapshotDelivery ?? DEFAULT_SNAPSHOT_DELIVERY),
+    snapshotRefresh: /** @type {'frozen'|'live'|'delta'} */ (config.snapshotRefresh ?? DEFAULT_SNAPSHOT_REFRESH),
+    snapshotContextOrder: config.snapshotContextOrder ?? DEFAULT_SNAPSHOT_CONTEXT_ORDER,
+    snapshotDeltaMaxChars: config.snapshotDeltaMaxChars ?? 2000,
     maxEntriesPerQuery: config.maxEntriesPerQuery ?? 20,
     commandListLimit: config.commandListLimit ?? 50,
     commandAuditLimit: config.commandAuditLimit ?? 10,
@@ -943,9 +1269,15 @@ function resolveComposed(config) {
       snippetCap: config.recall?.snippetCap ?? 5,
       snippetChars: config.recall?.snippetChars ?? 300,
       windowDays: config.recall?.windowDays ?? 30,
+      historyScope: /** @type {'workspace'|'global'} */ (config.recall?.historyScope ?? 'workspace'),
+      historyAgents: /** @type {'all'|'current'} */ (config.recall?.historyAgents ?? 'all'),
+      taskAware: config.recall?.taskAware ?? false,
+      taskRecallLimit: config.recall?.taskRecallLimit ?? 3,
+      taskRecallMaxChars: config.recall?.taskRecallMaxChars ?? 800,
     },
     retrieval: {
       vector: config.retrieval?.vector ?? false,
+      embeddingId: config.retrieval?.embeddingId ?? 'fake-hash',
     },
     panelEntriesLimit: config.panelEntriesLimit ?? 200,
     panelAuditLimit: config.panelAuditLimit ?? 20,
@@ -954,6 +1286,12 @@ function resolveComposed(config) {
       enabled: config.proposals?.enabled ?? true,
       maxChars: config.proposals?.maxChars ?? 2000,
       maxPending: config.proposals?.maxPending ?? 8,
+      sources: {
+        goal: config.proposals?.sources?.goal ?? false,
+        teamTask: config.proposals?.sources?.teamTask ?? false,
+        workflow: config.proposals?.sources?.workflow ?? false,
+        feedback: config.proposals?.sources?.feedback ?? false,
+      },
     },
     panel: { enabled: config.panel?.enabled ?? true },
   }
@@ -973,8 +1311,23 @@ function validateMemoryConfig(values) {
   if (values.language !== 'en' && values.language !== 'zh') {
     throw new InvalidInputError(`dsh-memento config: language must be 'en' or 'zh' (got ${JSON.stringify(values.language)})`)
   }
+  if (values.storageBackend !== 'sqlite' && values.storageBackend !== 'json') {
+    throw new InvalidInputError(`dsh-memento config: storageBackend must be 'sqlite' or 'json' (got ${JSON.stringify(values.storageBackend)})`)
+  }
   if (!Number.isFinite(values.snapshotOrder)) {
     throw new InvalidInputError('dsh-memento config: snapshotOrder must be a finite number')
+  }
+  if (values.snapshotDelivery !== 'system' && values.snapshotDelivery !== 'context') {
+    throw new InvalidInputError(`dsh-memento config: snapshotDelivery must be 'system' or 'context' (got ${JSON.stringify(values.snapshotDelivery)})`)
+  }
+  if (values.snapshotRefresh !== 'frozen' && values.snapshotRefresh !== 'live' && values.snapshotRefresh !== 'delta') {
+    throw new InvalidInputError(`dsh-memento config: snapshotRefresh must be 'frozen', 'live', or 'delta' (got ${JSON.stringify(values.snapshotRefresh)})`)
+  }
+  if (!Number.isFinite(values.snapshotContextOrder)) {
+    throw new InvalidInputError('dsh-memento config: snapshotContextOrder must be a finite number')
+  }
+  if (!Number.isInteger(values.snapshotDeltaMaxChars) || values.snapshotDeltaMaxChars <= 0) {
+    throw new InvalidInputError('dsh-memento config: snapshotDeltaMaxChars must be a positive integer')
   }
   if (!Number.isInteger(values.maxEntriesPerQuery) || values.maxEntriesPerQuery <= 0) {
     throw new InvalidInputError('dsh-memento config: maxEntriesPerQuery must be a positive integer')
@@ -985,10 +1338,24 @@ function validateMemoryConfig(values) {
   if (!Number.isInteger(values.commandAuditLimit) || values.commandAuditLimit <= 0) {
     throw new InvalidInputError('dsh-memento config: commandAuditLimit must be a positive integer')
   }
-  for (const [key, value] of Object.entries(values.recall)) {
-    if (!Number.isInteger(value) || value <= 0) {
+  const recallValues = /** @type {Record<string, unknown>} */ (values.recall)
+  for (const key of ['historyLimitDefault', 'snippetCap', 'snippetChars', 'windowDays', 'taskRecallLimit', 'taskRecallMaxChars']) {
+    const value = recallValues[key]
+    if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
       throw new InvalidInputError(`dsh-memento config: recall.${key} must be a positive integer`)
     }
+  }
+  if (values.recall.historyScope !== 'workspace' && values.recall.historyScope !== 'global') {
+    throw new InvalidInputError(`dsh-memento config: recall.historyScope must be 'workspace' or 'global'`)
+  }
+  if (values.recall.historyAgents !== 'all' && values.recall.historyAgents !== 'current') {
+    throw new InvalidInputError(`dsh-memento config: recall.historyAgents must be 'all' or 'current'`)
+  }
+  if (typeof values.recall.taskAware !== 'boolean') {
+    throw new InvalidInputError('dsh-memento config: recall.taskAware must be a boolean')
+  }
+  if (typeof values.retrieval.embeddingId !== 'string' || values.retrieval.embeddingId.length === 0) {
+    throw new InvalidInputError('dsh-memento config: retrieval.embeddingId must be a non-empty string')
   }
   if (!Number.isInteger(values.panelEntriesLimit) || values.panelEntriesLimit <= 0) {
     throw new InvalidInputError('dsh-memento config: panelEntriesLimit must be a positive integer')
@@ -1068,9 +1435,9 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
   /** 当前 vector 检索器的注册 disposer（null = 未注册）。 */
   /** @type {(() => void) | null} */
   let vectorDisposer = null
-  /** 热切换失败的 retrieval.vector 上一次生效值（null = 无失败待回退）。 */
-  /** @type {boolean | null} */
-  let rejectedVector = null
+  /** 热切换失败的 retrieval 上一次生效值（null = 无失败待回退）。 */
+  /** @type {{vector: boolean, embeddingId: string} | null} */
+  let rejectedRetrieval = null
   // 自持 disposer 的收尾序列：fiber 卸载时 vector 注册本身随 effect 树回收，本地引用
   // 必须同时清空——否则 HMR 重装或晚到的 settings 回调会二次调用已失效的 disposer。
   ctx.effect(() => () => { vectorDisposer = null }, 'dsh-memento.retrieval.vector.ref')
@@ -1115,9 +1482,9 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
     /** @type {string[]} */
     const reloadRequired = []
     if (service !== undefined) {
-      if (next.dbPath !== live.dbPath || next.auditRetentionDays !== live.auditRetentionDays) {
+      if (next.dbPath !== live.dbPath || next.storageBackend !== live.storageBackend || next.auditRetentionDays !== live.auditRetentionDays) {
         // dbPath / auditRetentionDays：重开 store（早期时序=首启应用用户层；运行期=热切换）。
-        const reopened = openMemoryStore(resolveDbPath(next.dbPath), { retentionDays: next.auditRetentionDays })
+        const reopened = openStoreForConfig(next.dbPath, next.storageBackend, { retentionDays: next.auditRetentionDays })
         const previous = service.store
         service.store = reopened
         store = reopened
@@ -1126,30 +1493,17 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
         } catch {
           // 旧库关闭失败不阻断新库服务：句柄随进程退出释放（WAL 安全）。
         }
-        applied.push('dbPath/auditRetentionDays')
+        applied.push('dbPath/storageBackend/auditRetentionDays')
       }
-      if (next.retrieval.vector !== live.retrieval.vector) {
-        // retrieval.vector 热切换：先建新（可能抛），再拆旧，最后登记。旧写法先拆后建，
-        // 建新抛错后配置说 vector、实际一个检索器都没注册（半状态）。登记失败只可能发生在
-        // 由关变开这一侧（旧检索器此时必然是 null），因此不需要回滚分支：失败即响亮留痕，
-        // 检索面按既有语义降级回 substring。
+      if (next.retrieval.vector !== live.retrieval.vector || next.retrieval.embeddingId !== live.retrieval.embeddingId) {
+        // retrieval.vector / embeddingId 热切换：先建新（可能抛），再拆旧，最后登记。
+        // 失败时把 live 回退到上一次真正生效的配置，并响亮留痕；不可用则按既定策略
+        // 降级回 substring（live.retriever=null），同时记录 retrieval-unavailable。
         try {
-          const nextRetriever = next.retrieval.vector === true ? buildVectorRetriever(embeddings) : null
-          if (vectorDisposer !== null) {
-            vectorDisposer()
-            vectorDisposer = null
-          }
-          if (nextRetriever === null) {
-            live.retriever = null
-          } else {
-            vectorDisposer = ctx.effect(() => retrievers.register(nextRetriever), 'dsh-memento.retrieval.vector')
-            live.retriever = nextRetriever
-          }
-          applied.push('retrieval.vector')
+          rebuildVectorRetriever(next.retrieval)
+          applied.push('retrieval')
         } catch (error) {
-          // 热切换失败响亮留痕，并把该字段回退到上一次真正生效的值——live 绝不报告
-          // 没生效的配置，同值重试才算一次真变更（否则失败后无路可退）。
-          rejectedVector = live.retrieval.vector
+          rejectedRetrieval = { vector: live.retrieval.vector, embeddingId: live.retrieval.embeddingId }
           if (service !== undefined) {
             service.store.auditAppend({
               action: 'settings-swap-failed',
@@ -1168,6 +1522,10 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
         // snapshotOrder：systemPrompt section 注册期固定，无法热重挂——响亮留痕。
         reloadRequired.push('snapshotOrder')
       }
+      if (next.snapshotDelivery !== live.snapshotDelivery) reloadRequired.push('snapshotDelivery')
+      if (next.snapshotRefresh !== live.snapshotRefresh) reloadRequired.push('snapshotRefresh')
+      if (next.snapshotContextOrder !== live.snapshotContextOrder) reloadRequired.push('snapshotContextOrder')
+      if (next.snapshotDeltaMaxChars !== live.snapshotDeltaMaxChars) reloadRequired.push('snapshotDeltaMaxChars')
     }
     if (next.unattendedWrites === true && live.unattendedWrites === false && service !== undefined) {
       // 无人值守写模式开启：这是"关掉审批 seam"的显式 opt-in，必须响亮留痕（审计 + 一次告警）。
@@ -1183,11 +1541,11 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
       })
     }
     Object.assign(live, next)
-    if (rejectedVector !== null) {
-      // 上一次 vector 热切换失败：把该字段退回上一次生效值（live 不报告未生效的配置），
+    if (rejectedRetrieval !== null) {
+      // 上一次 retrieval 热切换失败：把字段退回上一次生效值（live 不报告未生效的配置），
       // 检索面按既有语义维持旧模式（降级回 substring）。
-      live.retrieval = { vector: rejectedVector }
-      rejectedVector = null
+      live.retrieval = { ...rejectedRetrieval }
+      rejectedRetrieval = null
     }
     if (service !== undefined) {
       service.budgetsConfig = next.budgets
@@ -1196,6 +1554,7 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
       service.commandListLimit = next.commandListLimit
       service.commandAuditLimit = next.commandAuditLimit
       service.language = next.language
+      service.sharedUserGlobals = next.sharedUserGlobals === true
       if (service.unattendedState !== undefined) {
         service.unattendedState.on = next.unattendedWrites === true
         service.unattendedState.writePolicy = next.writePolicy
@@ -1258,13 +1617,14 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
     if (providerInstall === null) return
     providerInstall.call(settingsService, ctx, SETTINGS_NAMESPACE, SettingsSchema, resolved, hooks)
   })
-  let store = openMemoryStore(resolveDbPath(resolved.dbPath), { retentionDays: resolved.auditRetentionDays })
+  let store = openStoreForConfig(resolved.dbPath, resolved.storageBackend, { retentionDays: resolved.auditRetentionDays })
   service = new MemoryService({
     store,
     budgets: live.budgets,
     writePolicy: live.writePolicy,
     writePolicies: live.writePolicies,
     unattendedWrites: live.unattendedWrites,
+    sharedUserGlobals: live.sharedUserGlobals,
     maxEntriesPerQuery: live.maxEntriesPerQuery,
     commandListLimit: live.commandListLimit,
     commandAuditLimit: live.commandAuditLimit,
@@ -1272,6 +1632,8 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
     proposals: live.proposals,
     approval: ctx.approval,
     sourceLabel: DEFAULT_SOURCE,
+    resolveAgentKey: (session) => resolveAgentKey(ctx, session),
+    notify: (change) => ctx.emit('memory/changed', change),
   })
   if (service.unattendedState.on) {
     console.warn('dsh-memento: unattendedWrites is enabled — memory writes are self-approved without the approval seam (recorded in the plugin audit table); intended for ApprovalPolicy=never / headless deployments.')
@@ -1313,13 +1675,79 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
   const retrievers = new RetrievalProviderRegistry()
   ctx.provide('memoryRetrieval', retrievers)
   ctx.effect(() => retrievers.register(new SubstringRetriever()), 'dsh-memento.retrieval.substring')
-  if (live.retrieval.vector === true) {
-    const initialRetriever = buildVectorRetriever(embeddings)
-    if (initialRetriever !== null) {
-      vectorDisposer = ctx.effect(() => retrievers.register(initialRetriever), 'dsh-memento.retrieval.vector')
-      live.retriever = initialRetriever
+
+  /**
+   * 按当前 retrieval 配置重建 vector 检索器：先构造新（失败时保留旧），再拆旧、登记新。
+   * 选中的 embedding provider 未就绪/缺失时按既定策略降级回 substring，并留审计。
+   * @param {{vector: boolean, embeddingId: string}} config - retrieval 配置。
+   * @returns {import('./lib/retrieval.mjs').RetrievalProvider | null} 新检索器或 null。
+   */
+  function rebuildVectorRetriever(config) {
+    const nextRetriever = config.vector === true ? buildVectorRetriever(embeddings, config.embeddingId) : null
+    const previous = live.retriever
+    if (vectorDisposer !== null) {
+      vectorDisposer()
+      vectorDisposer = null
+    }
+    if (nextRetriever === null) {
+      live.retriever = null
+      if (config.vector === true && service !== undefined) {
+        service.store.auditAppend({
+          action: 'retrieval-unavailable',
+          track: null,
+          scope: null,
+          entryId: null,
+          text: `retrieval.vector: embedding provider ${JSON.stringify(config.embeddingId)} unavailable; using substring fallback`,
+          outcome: 'error',
+          source: DEFAULT_SOURCE,
+          sessionId: null,
+        })
+      }
+      return null
+    }
+    try {
+      vectorDisposer = ctx.effect(() => retrievers.register(nextRetriever), 'dsh-memento.retrieval.vector')
+      live.retriever = nextRetriever
+      return nextRetriever
+    } catch (error) {
+      live.retriever = null
+      vectorDisposer = null
+      if (previous !== null) {
+        try {
+          vectorDisposer = ctx.effect(() => retrievers.register(previous), 'dsh-memento.retrieval.vector')
+          live.retriever = previous
+        } catch {
+          vectorDisposer = null
+          live.retriever = null
+        }
+      }
+      throw error
     }
   }
+
+  if (live.retrieval.vector === true) rebuildVectorRetriever(live.retrieval)
+  // 第三方 embedding provider 必然在 memento 提供 memoryEmbedding 之后才注册；订阅注册表
+  // 变化，让 Config.retrieval.embeddingId 指向的真实 provider 能即时接管（注销时同步降级）。
+  ctx.effect(() => embeddings.subscribe((event) => {
+    if (live.retrieval.vector !== true) return
+    if (event.provider.id !== live.retrieval.embeddingId) return
+    try {
+      rebuildVectorRetriever(live.retrieval)
+    } catch (error) {
+      if (service !== undefined) {
+        service.store.auditAppend({
+          action: 'settings-swap-failed',
+          track: null,
+          scope: null,
+          entryId: null,
+          text: `embedding provider ${event.type} (${event.provider.id}): ${error instanceof Error ? error.message : String(error)}`,
+          outcome: 'error',
+          source: DEFAULT_SOURCE,
+          sessionId: null,
+        })
+      }
+    }
+  }), 'dsh-memento.embedding.vector-sync')
 
   // 审批 answerer：认领本插件的记忆写请求并按粒度策略裁决（writePolicies 精确键 >
   // track/scope > 全局 writePolicy；prepend 保证 auto/off 的确定性先于 UI answerer；
@@ -1346,56 +1774,234 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
     return /** @type {ApprovalOutcome} */ (await applyWritePolicy(policy, req, next))
   }, { prepend: true })
 
-  ctx.tools.register(/** @type {import('@deepseek-ai/dsh-tools').ToolDefinition} */ (makeMemoryTool(service, resolved.language)))
+  ctx.tools.register(/** @type {import('@deepseek-ai/dsh-tools').ToolDefinition} */ (makeMemoryTool(service, resolved.language, ctx)))
 
-  // 冻结快照注入：会话首个 assemble 时同步读库渲染，WeakMap 按 Session 冻结。
-  // 提供者必须同步（rc.6 不 await systemPrompt 提供者），SQLite 同步读满足。
-  // 渲染文本同时进入 request/header（system 字段）→ 可自会话日志重建（S2）。
+  // 快照投递：默认沿用 systemPrompt 段 + 每会话冻结（前缀缓存稳定）；0.3.0 可选择
+  // runtime context（systemPrompt.context），或 live 刷新。提供者必须同步；SQLite 同步读满足。
+  // 渲染文本进入 system/message 或 runtime-context 快照 → 可自会话日志重建（S2）。
   const snapshots = new WeakMap()
-  ctx.systemPrompt.section({
+  /** @type {WeakMap<object, {entries: any[], proposals: any[]}>} */
+  const snapshotBaselines = new WeakMap()
+  const snapshotText = (/** @type {unknown} */ assemble) => {
+    // AssembleContext 的 agent 由 dsh-agent 扩展；rc 系列在运行时携带。
+    const context = /** @type {{agent?: {session?: MemorySessionLike | null} | null} | null | undefined} */ (assemble)
+    const agent = context?.agent
+    const session = agent?.session
+    if (session === undefined || session === null) return ''
+    const frozen = snapshots.get(session)
+    if ((live.snapshotRefresh === 'frozen' || live.snapshotRefresh === 'delta') && frozen !== undefined) return frozen
+    const { workspaceKey, agentKey } = sessionScope(ctx, session)
+    const entries = visibleEntries(
+      /** @type {Array<{id: string, track: string, scope: string, workspaceKey: string, agentKey: string, text: string, createdAt: number}>} */ (store.listEntries()),
+      workspaceKey,
+      agentKey,
+    )
+    const proposals = visibleProposals(
+      /** @type {MemoryProposal[]} */ (store.proposalList('pending', live.proposals.maxPending)),
+      workspaceKey,
+      agentKey,
+    )
+    /** @type {Record<string, number>} */
+    const totalUsage = {}
+    for (const track of TRACKS) {
+      for (const scope of SCOPES) totalUsage[`${track}/${scope}`] = store.usage(track, scope)
+    }
+    const text = renderSnapshot(entries, live.budgets, proposals, live.language, totalUsage)
+    if (live.snapshotRefresh !== 'live' || frozen !== text) {
+      snapshots.set(session, text)
+      snapshotBaselines.set(session, { entries, proposals })
+      store.auditAppend({
+        action: 'snapshot',
+        track: null,
+        scope: null,
+        entryId: null,
+        text,
+        outcome: 'ok',
+        source: DEFAULT_SOURCE,
+        sessionId: /** @type {string | null} */ (session.id ?? null),
+      })
+      maybeAppendSessionEvent(session, SESSION_EVENTS.snapshot, {
+        text,
+        workspaceKey,
+        at: Date.now(),
+      })
+    }
+    return text
+  }
+
+  /**
+   * delta 快照：冻结 baseline + 自 baseline 以来的可见变化，经 runtime context 投递。
+   * 依赖 snapshotText 先建立/读取 baseline；无会话/无变化返回空串。
+   * @param {unknown} assemble - AssembleContext。
+   * @returns {string} delta 文本（受 snapshotDeltaMaxChars 限制）。
+   */
+  const snapshotDeltaText = (/** @type {unknown} */ assemble) => {
+    snapshotText(assemble)
+    const context = /** @type {{agent?: {session?: MemorySessionLike | null} | null} | null | undefined} */ (assemble)
+    const session = context?.agent?.session
+    if (session === undefined || session === null) return ''
+    const baseline = snapshotBaselines.get(session)
+    if (baseline === undefined) return ''
+    const { workspaceKey, agentKey } = sessionScope(ctx, session)
+    const entries = visibleEntries(
+      /** @type {Array<{id: string, track: string, scope: string, workspaceKey: string, agentKey: string, text: string, createdAt: number}>} */ (store.listEntries()),
+      workspaceKey,
+      agentKey,
+    )
+    const proposals = visibleProposals(
+      /** @type {MemoryProposal[]} */ (store.proposalList('pending', live.proposals.maxPending)),
+      workspaceKey,
+      agentKey,
+    )
+    const delta = renderSnapshotDelta(baseline.entries, entries, baseline.proposals, proposals, live.language)
+    if (delta.length === 0) return ''
+    return delta.length > live.snapshotDeltaMaxChars
+      ? `${delta.slice(0, live.snapshotDeltaMaxChars)}\n…`
+      : delta
+  }
+  const snapshotRegistration = {
     name: 'dsh-memento:memory',
-    order: live.snapshotOrder,
-    text: (assemble) => {
-      // rc.6 实测路径：assemble 携带 agent（AssembleContext 声明面未含该字段），收窄处理。
-      const context = /** @type {{agent?: {session?: MemorySessionLike | null} | null} | null | undefined} */ (assemble)
-      const agent = context?.agent
-      const session = agent?.session
-      if (session === undefined || session === null) return ''
-      let frozen = snapshots.get(session)
-      if (frozen === undefined) {
-        const workspaceKey = workspaceKeyOf(/** @type {string | undefined} */ (session.header?.cwd))
-        const agentKey = agentKeyOf(/** @type {string | undefined} */ (session.header?.agentPreset))
-        const entries = visibleEntries(
-          /** @type {Array<{id: string, track: string, scope: string, workspaceKey: string, agentKey: string, text: string, createdAt: number}>} */ (store.listEntries()),
-          workspaceKey,
-          agentKey,
-        )
-        const proposals = visibleProposals(
-          /** @type {MemoryProposal[]} */ (store.proposalList('pending', live.proposals.maxPending)),
-          workspaceKey,
-          agentKey,
-        )
-        frozen = renderSnapshot(entries, live.budgets, proposals, live.language)
-        snapshots.set(session, frozen)
-        store.auditAppend({
-          action: 'snapshot',
-          track: null,
-          scope: null,
-          entryId: null,
-          text: frozen,
-          outcome: 'ok',
-          source: DEFAULT_SOURCE,
-          sessionId: /** @type {string | null} */ (session.id ?? null),
-        })
-        maybeAppendSessionEvent(session, SESSION_EVENTS.snapshot, {
-          text: frozen,
-          workspaceKey,
-          at: Date.now(),
-        })
+    // 记忆是数据。host 默认会把 section/context 文本当模板插值；必须关闭，否则记忆里的
+    // {{...}} 会被当作变量并可能导致 prompt assembly 失败。
+    interpolate: false,
+    text: snapshotText,
+  }
+  const hasPromptContext = typeof ctx.systemPrompt.context === 'function'
+  if (live.snapshotDelivery === 'context' && hasPromptContext) {
+    ctx.systemPrompt.context({
+      ...snapshotRegistration,
+      order: live.snapshotContextOrder,
+      required: true,
+    })
+  } else {
+    if (live.snapshotDelivery === 'context') {
+      console.warn('dsh-memento: snapshotDelivery=context requires ctx.systemPrompt.context; falling back to the system prompt section')
+    }
+    ctx.systemPrompt.section({
+      ...snapshotRegistration,
+      order: live.snapshotOrder,
+    })
+  }
+  if (live.snapshotRefresh === 'delta') {
+    if (hasPromptContext) {
+      ctx.systemPrompt.context({
+        name: 'dsh-memento:memory-delta',
+        interpolate: false,
+        text: snapshotDeltaText,
+        order: live.snapshotContextOrder + 1,
+        required: true,
+      })
+    } else {
+      console.warn('dsh-memento: snapshotRefresh=delta requires ctx.systemPrompt.context; registering the frozen baseline only')
+    }
+  }
+
+  // 任务感知召回（opt-in）：agent/pre-step 记录当前用户消息并做确定性词项匹配，
+  // systemPrompt.context 只返回本轮建议。它是补充 recall，不替代 memory_recall；
+  // 不调模型/网络，只消费同步 SQLite。候选排除 frozen baseline 与已建议过的条目。
+  const taskRecallTexts = new WeakMap()
+  const taskRecallSeen = new WeakMap()
+  /**
+   * @param {MemorySessionLike} session - 当前会话。
+   * @param {string} prompt - 当前用户消息。
+   * @returns {string} 有界建议文本（无候选/无匹配返回空串）。
+   */
+  const computeTaskRecall = (session, prompt) => {
+    try {
+      snapshotText({ agent: { session } })
+      const baseline = snapshotBaselines.get(session)
+      const baselineIds = new Set((baseline?.entries ?? []).map((entry) => entry.id))
+      let seen = taskRecallSeen.get(session)
+      if (seen === undefined) {
+        seen = new Set()
+        taskRecallSeen.set(session, seen)
       }
-      return frozen
-    },
-  })
+      const { workspaceKey, agentKey } = sessionScope(ctx, session)
+      const terms = taskRecallTerms(prompt)
+      if (terms.length === 0) return ''
+      const candidates = store.listEntries()
+        .filter((entry) => (entry.agentKey === '' || entry.agentKey === agentKey)
+          && (entry.scope === 'user-global' || entry.workspaceKey === workspaceKey)
+          && !baselineIds.has(entry.id) && !seen.has(entry.id))
+      const scored = []
+      for (const entry of candidates) {
+        const lower = entry.text.toLowerCase()
+        let hits = 0
+        let strong = false
+        for (const term of terms) {
+          if (!lower.includes(term)) continue
+          hits += 1
+          if (term.length >= 4) strong = true
+        }
+        if (hits === 0 || (hits < 2 && !strong)) continue
+        scored.push({ entry, score: hits + (strong ? 0.5 : 0) })
+      }
+      scored.sort((a, b) => b.score - a.score
+        || b.entry.recallCount - a.entry.recallCount
+        || b.entry.updatedAt - a.entry.updatedAt
+        || (a.entry.id < b.entry.id ? -1 : a.entry.id > b.entry.id ? 1 : 0))
+      const selected = scored.slice(0, live.recall.taskRecallLimit).map((item) => item.entry)
+      if (selected.length === 0) return ''
+      for (const entry of selected) seen.add(entry.id)
+      store.bumpRecall(selected.map((entry) => entry.id))
+      store.auditAppend({
+        action: 'recalled',
+        track: null,
+        scope: null,
+        entryId: null,
+        text: prompt.slice(0, 200),
+        outcome: 'ok',
+        source: 'task-recall',
+        sessionId: typeof session.id === 'string' ? session.id : null,
+      })
+      const header = live.language === 'zh'
+        ? '当前任务相关的记忆建议（未在会话基线中）'
+        : 'Memory suggestions for the current task (not in the session baseline)'
+      const text = `${header}\n${selected.map((entry) => `- [${entry.track}/${entry.scope}] ${entry.text}`).join('\n')}`
+      return text.length > live.recall.taskRecallMaxChars
+        ? `${text.slice(0, live.recall.taskRecallMaxChars)}\n…`
+        : text
+    } catch (error) {
+      console.warn(`dsh-memento: task recall failed: ${error instanceof Error ? error.message : String(error)}`)
+      return ''
+    }
+  }
+  if (hasPromptContext) {
+    ctx.systemPrompt.context({
+      name: 'dsh-memento:memory-task',
+      interpolate: false,
+      order: live.snapshotContextOrder + 2,
+      text: (/** @type {unknown} */ assemble) => {
+        if (live.recall.taskAware !== true) return ''
+        const context = /** @type {{agent?: {session?: MemorySessionLike | null} | null} | null | undefined} */ (assemble)
+        const session = context?.agent?.session
+        return session === undefined || session === null ? '' : (taskRecallTexts.get(session) ?? '')
+      },
+    })
+    ctx.on('agent/pre-step', (/** @type {unknown} */ rawPayload, /** @type {() => Promise<any>} */ next) => {
+      if (live.recall.taskAware === true) {
+        const payload = /** @type {{agent?: {session?: MemorySessionLike | null} | null, messages?: unknown[]} | null | undefined} */ (rawPayload)
+        const session = payload?.agent?.session
+        if (session !== undefined && session !== null) {
+          let prompt = ''
+          for (const message of Array.isArray(payload?.messages) ? payload.messages : []) {
+            const record = /** @type {{source?: {kind?: unknown}} | null | undefined} */ (message)
+            if (record?.source?.kind !== 'user') continue
+            const text = extractEventText({ data: message })
+            if (text.trim().length > 0) prompt = text.trim()
+          }
+          if (prompt.length > 0) {
+            taskRecallTexts.set(session, computeTaskRecall(session, prompt))
+          } else {
+            taskRecallTexts.set(session, '')
+          }
+        }
+      }
+      return next()
+    })
+  } else if (live.recall.taskAware === true) {
+    console.warn('dsh-memento: recall.taskAware requires ctx.systemPrompt.context; task recall disabled')
+  }
 
   // V2 观察面：/memory 命令（用户触发）、memory_recall 工具、面板 JSON 路由。
   // commands/webServer 为可选服务，缺失（headless）自动跳过。
@@ -1406,7 +2012,15 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
   // auto-capture：监听会话事件火线，压缩结束后生成记忆提案（只落提案，不写记忆、不调模型）。
   const summaries = new WeakMap()
   ctx.on('session/event', (session, event) => {
-    handleSessionEvent(store, session, event, live.proposals, summaries)
+    handleSessionEvent(
+      store,
+      session,
+      event,
+      live.proposals,
+      summaries,
+      (subject) => resolveAgentKey(ctx, subject),
+      (change) => ctx.emit('memory/changed', change),
+    )
   })
 
   // 「服务与存储已就绪」标记放在全部注册之后：激活中途抛错时 booted 必须仍为 false，
@@ -1419,10 +2033,11 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
  * （vector 是可选后端，缺 embedding 不构成配置错误）。注册由调用方经
  * ctx.effect 管理——settings 回调需要在运行期拆旧装新。
  * @param {import('./lib/embedding.mjs').EmbeddingProviderRegistry} embeddings - 嵌入注册表。
+ * @param {string} [embeddingId] - 选中的 embedding provider id（默认 'fake-hash'）。
  * @returns {import('./lib/retrieval.mjs').RetrievalProvider | null} vector 检索器或 null（降级）。
  */
-function buildVectorRetriever(embeddings) {
-  const embedding = embeddings.get('fake-hash')
+function buildVectorRetriever(embeddings, embeddingId = 'fake-hash') {
+  const embedding = embeddings.get(embeddingId)
   const probe = detectVectorBackend({ embedding })
   if (!probe.available) return null
   return new VectorRetriever({ embedding })
@@ -1435,10 +2050,12 @@ function buildVectorRetriever(embeddings) {
  * @param {StoreHandle} store - Provider。
  * @param {MemorySessionLike | null | undefined} session - 会话。
  * @param {unknown} event - 会话事件（{type, data}）。
- * @param {{enabled: boolean, maxChars: number, maxPending: number}} proposals - Config.proposals。
+ * @param {{enabled: boolean, maxChars: number, maxPending: number, sources?: {goal?: boolean, teamTask?: boolean, workflow?: boolean, feedback?: boolean}}} proposals - Config.proposals。
  * @param {WeakMap<object, string>} summaries - 会话 → 最近 summary 文本缓存。
+ * @param {(session: MemorySessionLike | null | undefined) => string} resolveAgentKey - 当前会话 agent 键解析器。
+ * @param {(change: import('./types.js').MemoryChangeEvent) => void} [notify] - 成功提案后的 Cordis 变更通知。
  */
-function handleSessionEvent(store, session, event, proposals, summaries) {
+function handleSessionEvent(store, session, event, proposals, summaries, resolveAgentKey, notify = () => {}) {
   if (!proposals.enabled || session === null || session === undefined) return
   if (event === null || typeof event !== 'object') return
   const record = /** @type {{type?: unknown, data?: unknown}} */ (event)
@@ -1447,7 +2064,10 @@ function handleSessionEvent(store, session, event, proposals, summaries) {
     if (text.length > 0) summaries.set(session, text)
     return
   }
-  if (record.type !== 'compaction/end') return
+  if (record.type !== 'compaction/end') {
+    handleProposalSourceEvent(store, session, record, proposals, resolveAgentKey, notify)
+    return
+  }
   const data = record.data
   const error = data !== null && typeof data === 'object' ? /** @type {{error?: unknown}} */ (data).error : undefined
   if (typeof error === 'string' && error.length > 0) return
@@ -1462,7 +2082,7 @@ function handleSessionEvent(store, session, event, proposals, summaries) {
     track: 'agent',
     scope: 'workspace',
     workspaceKey: workspaceKeyOf(/** @type {string | undefined} */ (session.header?.cwd)),
-    agentKey: agentKeyOf(/** @type {string | undefined} */ (session.header?.agentPreset)),
+    agentKey: resolveAgentKey(session),
     text: truncated,
     source: 'compaction',
     sessionId: typeof session.id === 'string' ? session.id : '',
@@ -1479,31 +2099,145 @@ function handleSessionEvent(store, session, event, proposals, summaries) {
     source: 'compaction',
     sessionId: typeof session.id === 'string' ? session.id : null,
   })
+  notify({ action: 'propose', proposal: created, sessionId: typeof session.id === 'string' ? session.id : null })
+}
+
+/** 每会话的 workflow runId → 名称缓存（run-end 事件只有 runId，名称来自 run-start）。 */
+const workflowRunNames = new WeakMap()
+
+/**
+ * opt-in 结构事件提案源：goal 完成、team task 完成、workflow 结束、用户 feedback。
+ * 只落 pending proposal（kind 幂等；队列满丢弃；文本截断），绝不写记忆、不调模型、
+ * 不绕过审批门。默认全部关闭（Config.proposals.sources）。
+ * @param {StoreHandle} store - 存储。
+ * @param {MemorySessionLike} session - 来源会话。
+ * @param {{type?: unknown, data?: unknown}} record - 会话事件。
+ * @param {{enabled: boolean, maxChars: number, maxPending: number, sources?: {goal?: boolean, teamTask?: boolean, workflow?: boolean, feedback?: boolean}}} proposals - Config.proposals。
+ * @param {(session: MemorySessionLike | null | undefined) => string} resolveAgentKey - 当前 agent 键解析器。
+ * @param {(change: import('./types.js').MemoryChangeEvent) => void} notify - Cordis 通知。
+ * @returns {void}
+ */
+function handleProposalSourceEvent(store, session, record, proposals, resolveAgentKey, notify) {
+  const sources = proposals.sources ?? {}
+  const type = record.type
+  const data = record.data !== null && typeof record.data === 'object'
+    ? /** @type {Record<string, any>} */ (record.data)
+    : null
+  if (type === 'tool-workflow/run-start') {
+    if (sources.workflow !== true || data === null) return
+    const runId = typeof data.runId === 'string' ? data.runId : ''
+    if (runId.length === 0) return
+    let runs = workflowRunNames.get(session)
+    if (runs === undefined) {
+      runs = new Map()
+      workflowRunNames.set(session, runs)
+    }
+    runs.set(runId, typeof data.name === 'string' ? data.name : '')
+    return
+  }
+  /** @type {{source: string, kind: string, track: 'user'|'agent', scope: 'user-global'|'workspace', text: string, tags: string[]} | undefined} */
+  let spec
+  if (type === 'goal/change') {
+    if (sources.goal !== true || data === null) return
+    const goal = data.goal
+    if (data.operation !== 'complete' || goal === null || typeof goal !== 'object' || goal.phase !== 'complete') return
+    if (typeof goal.objective !== 'string' || goal.objective.trim().length === 0) return
+    spec = {
+      source: 'goal',
+      kind: `goal:${typeof goal.id === 'string' ? goal.id : 'unknown'}`,
+      track: 'agent',
+      scope: 'workspace',
+      text: `Goal completed: ${goal.objective}`,
+      tags: ['goal'],
+    }
+  } else if (type === 'team/task') {
+    if (sources.teamTask !== true || data === null) return
+    const task = data.task
+    if (task === null || typeof task !== 'object' || task.status !== 'completed') return
+    const subject = typeof task.subject === 'string' ? task.subject : ''
+    const description = typeof task.description === 'string' ? task.description : ''
+    const text = [subject, description].filter((part) => part.trim().length > 0).join(': ')
+    if (text.length === 0) return
+    spec = {
+      source: 'team-task',
+      kind: `team-task:${typeof task.id === 'string' ? task.id : 'unknown'}:${Number.isInteger(task.revision) ? task.revision : 0}`,
+      track: 'agent',
+      scope: 'workspace',
+      text,
+      tags: ['team-task'],
+    }
+  } else if (type === 'tool-workflow/run-end') {
+    if (sources.workflow !== true || data === null) return
+    const runId = typeof data.runId === 'string' ? data.runId : ''
+    if (runId.length === 0) return
+    const runs = workflowRunNames.get(session)
+    const name = runs?.get(runId) ?? ''
+    runs?.delete(runId)
+    const stopReason = typeof data.stopReason === 'string' ? data.stopReason : 'ended'
+    spec = {
+      source: 'workflow',
+      kind: `workflow:${runId}`,
+      track: 'agent',
+      scope: 'workspace',
+      text: `Workflow run${name.length > 0 ? ` "${name}"` : ''} ended (${stopReason})`,
+      tags: ['workflow'],
+    }
+  } else if (type === 'feedback/record') {
+    if (sources.feedback !== true || data === null) return
+    if (typeof data.text !== 'string' || data.text.trim().length === 0) return
+    const category = typeof data.category === 'string' && data.category.trim().length > 0 ? data.category.trim() : undefined
+    spec = {
+      source: 'feedback',
+      kind: 'feedback',
+      track: 'user',
+      scope: 'user-global',
+      text: data.text.trim(),
+      tags: category === undefined ? ['feedback'] : ['feedback', category],
+    }
+  } else {
+    return
+  }
+  if (spec === undefined) return
+  const workspaceKey = workspaceKeyOf(/** @type {string | undefined} */ (session.header?.cwd))
+  if (spec.scope === 'workspace' && workspaceKey.length === 0) return
+  const pending = /** @type {MemoryProposal[]} */ (store.proposalList('pending', proposals.maxPending))
+  if (pending.length >= proposals.maxPending) return
+  const text = spec.text.length > proposals.maxChars ? spec.text.slice(0, proposals.maxChars) : spec.text
+  /** @type {string[]} */
+  let tags = []
+  try {
+    tags = normalizeTags(spec.tags)
+  } catch {
+    tags = []
+  }
+  const proposal = store.proposalUpsert({
+    kind: spec.kind,
+    track: spec.track,
+    scope: spec.scope,
+    workspaceKey,
+    agentKey: resolveAgentKey(session),
+    text,
+    source: spec.source,
+    sessionId: typeof session.id === 'string' ? session.id : '',
+    tags,
+    action: 'add',
+  })
+  if (proposal === null) return
+  const created = /** @type {MemoryProposal} */ (proposal)
+  store.auditAppend({
+    action: 'proposal',
+    track: spec.track,
+    scope: spec.scope,
+    entryId: created.id,
+    text,
+    outcome: 'pending',
+    source: spec.source,
+    sessionId: typeof session.id === 'string' ? session.id : null,
+  })
+  notify({ action: 'propose', proposal: created, sessionId: typeof session.id === 'string' ? session.id : null })
 }
 
 // ── V2 观察面 ────────────────────────────────────────────────────────────────
-
-/**
- * 可选服务就绪即调用（服务缺失时跳过，不保持 PENDING）。apply 时已存在则
- * 立即调用；否则订阅 internal/service 事件，服务出现时再调用。
- * @param {import('@deepseek-ai/cordis').Context} ctx - Cordis 上下文。
- * @param {string} serviceName - 服务名。
- * @param {(service: unknown) => void} fn - 就绪回调。
- */function withService(ctx, serviceName, fn) {
-  const existing = ctx.get(serviceName)
-  if (existing !== undefined && existing !== null) {
-    fn(existing)
-    return
-  }
-  const off = ctx.on('internal/service', (name) => {
-    if (name !== serviceName) return
-    const service = ctx.get(serviceName)
-    if (service !== undefined && service !== null) {
-      off()
-      fn(service)
-    }
-  })
-}
 
 /**
  * turn 外的写审批门（/memory 命令用）。走同一 approval/request waterfall 与
@@ -1706,15 +2440,17 @@ const COMMAND_DESCRIPTION = /** @type {{en: {description: string, hint: string},
  * @param {MemoryService} service - ctx.memory。
  */
 export function registerCommands(ctx, service) {
-  withService(ctx, 'commands', (/** @type {{register?: (def: object) => unknown} | null | undefined} */ commands) => {
+  ctx.inject(['commands'], (/** @type {import('@deepseek-ai/cordis').Context} */ sctx) => {
+    const commands = /** @type {{register?: (def: object) => (() => void) | undefined} | null | undefined} */ (sctx.get('commands'))
     if (typeof commands?.register !== 'function') return
     const meta = COMMAND_DESCRIPTION[service.language] ?? COMMAND_DESCRIPTION.en
-    commands.register({
-      name: 'memory',
-      description: meta.description,
-      input: { hint: meta.hint },
-      handler: async (/** @type {{rawInput?: unknown, agent?: unknown, signal?: AbortSignal}} */ invocation) => handleMemoryCommand(ctx, service, invocation),
-    })
+    // 由子 fiber 持有登记：commands 服务被热替换时旧登记随子 fiber 卸载、新服务到达后再登记。
+    sctx.effect(() => commands.register({
+        name: 'memory',
+        description: meta.description,
+        input: { hint: meta.hint },
+        handler: async (/** @type {{rawInput?: unknown, agent?: unknown, signal?: AbortSignal}} */ invocation) => handleMemoryCommand(ctx, service, invocation),
+      }), 'dsh-memento: /memory command')
   })
 }
 
@@ -1832,12 +2568,12 @@ async function runMemoryCommand(ctx, service, invocation) {
       if (sub === 'capture') {
         const proposalText = rest.slice(1).join(' ').trim()
         try {
-          const created = capturePendingProposal(service.store, service.proposals, {
+          const created = service.propose({
             track: 'agent',
             scope: 'workspace',
             text: proposalText,
             source: 'manual',
-          })
+          }, { agent: invocation?.agent })
           return { kind: 'success', text: text.proposalCaptured(created.track, created.scope, created.id) }
         } catch (error) {
           if (error instanceof MemoryError) return { kind: 'error', text: error.message }
@@ -1856,10 +2592,45 @@ async function runMemoryCommand(ctx, service, invocation) {
         if (proposal === null) {
           return { kind: 'error', text: text.proposalNotPending(id) }
         }
-        const result = await service.add(
-          { track: proposal.track, scope: proposal.scope, text: proposal.text, source: 'proposal', workspaceKey: proposal.workspaceKey, agentKey: proposal.agentKey },
-          { agent: invocation?.agent, gate: makeCommandGate(ctx, invocation) },
-        )
+        const write = { agent: invocation?.agent, gate: makeCommandGate(ctx, invocation) }
+        let result
+        if (proposal.action === 'replace') {
+          if (proposal.targetId === null) throw new InvalidInputError(`proposal ${proposal.id} has no targetId`)
+          result = await service.replace({
+            track: proposal.track,
+            scope: proposal.scope,
+            id: proposal.targetId,
+            ...(proposal.targetVersion === null ? {} : { expectedVersion: proposal.targetVersion }),
+            text: proposal.text,
+            source: 'proposal',
+            workspaceKey: proposal.workspaceKey,
+            agentKey: proposal.agentKey,
+            tags: proposal.tags,
+          }, write)
+        } else if (proposal.action === 'remove') {
+          if (proposal.targetId === null) throw new InvalidInputError(`proposal ${proposal.id} has no targetId`)
+          result = await service.remove({
+            track: proposal.track,
+            scope: proposal.scope,
+            id: proposal.targetId,
+            ...(proposal.targetVersion === null ? {} : { expectedVersion: proposal.targetVersion }),
+            workspaceKey: proposal.workspaceKey,
+            agentKey: proposal.agentKey,
+          }, write)
+        } else {
+          result = await service.add(
+            {
+              track: proposal.track,
+              scope: proposal.scope,
+              text: proposal.text,
+              source: 'proposal',
+              workspaceKey: proposal.workspaceKey,
+              agentKey: proposal.agentKey,
+              tags: proposal.tags,
+            },
+            write,
+          )
+        }
         try {
           service.store.proposalDecide(id, 'approved')
         } catch (error) {
@@ -2135,7 +2906,7 @@ function renderEntryLine(/** @type {{track: string, scope: string, workspaceKey?
  * 注册期固定（换语言重载后更新）。
  * @param {MemoryService} service - ctx.memory。
  * @param {import('@deepseek-ai/cordis').Context} ctx - Cordis 上下文（查 sessionQuery）。
- * @param {{recall: {historyLimitDefault: number, snippetCap: number, snippetChars: number, windowDays: number}, language: 'en'|'zh', retriever?: import('./lib/retrieval.mjs').RetrievalProvider | null}} live - 运行期可变值容器（onChange 维护）。
+ * @param {{recall: {historyLimitDefault: number, snippetCap: number, snippetChars: number, windowDays: number, historyScope: 'workspace'|'global', historyAgents: 'all'|'current', taskAware: boolean, taskRecallLimit: number, taskRecallMaxChars: number}, language: 'en'|'zh', retriever?: import('./lib/retrieval.mjs').RetrievalProvider | null}} live - 运行期可变值容器（onChange 维护）。
  * @returns {object} 工具定义。
  */
 export function makeMemoryRecallTool(service, ctx, live) {
@@ -2156,11 +2927,13 @@ export function makeMemoryRecallTool(service, ctx, live) {
         query: '两个数据源的大小写不敏感检索词。',
         memoryLimit: '最多返回的记忆条目数（默认 10）。',
         historyLimit: '最多扫描的历史会话数（默认 8）。',
+        includeId: '在记忆命中文本中带上条目 id 与版本（默认 false，节省 token）。',
       }
     : {
         query: 'Case-insensitive search terms for both sources.',
         memoryLimit: 'Max memory entries to return (default 10).',
         historyLimit: 'Max history sessions to scan (default 8).',
+        includeId: 'Include entry ids and versions in the rendered memory matches (default false to save tokens).',
       }
   return defineTool({
     name: 'memory_recall',
@@ -2169,6 +2942,7 @@ export function makeMemoryRecallTool(service, ctx, live) {
       query: { type: 'string', required: true, description: parameters.query },
       memoryLimit: { type: 'integer', description: parameters.memoryLimit },
       historyLimit: { type: 'integer', description: parameters.historyLimit },
+      includeId: { type: 'boolean', description: parameters.includeId },
     },
     output: {
       schema: {
@@ -2196,6 +2970,8 @@ export function makeMemoryRecallTool(service, ctx, live) {
                     text: { type: 'string', required: true },
                     source: { type: 'string', required: true },
                     tags: { type: 'array', items: { type: 'string' }, required: true },
+                    version: { type: 'integer', required: true },
+                    sessionId: { oneOf: [{ type: 'string' }, { type: 'null' }], required: true },
                   },
                 },
               },
@@ -2227,19 +3003,18 @@ export function makeMemoryRecallTool(service, ctx, live) {
           },
         },
       },
-      render: (/** @type {object} */ _args, /** @type {RecallToolValue} */ value) => renderMemoryRecallResult(_args, value, live.language),
+      render: (/** @type {{includeId?: boolean}} */ args, /** @type {RecallToolValue} */ value) => renderMemoryRecallResult(args, value, live.language),
     },
     execute: /** @type {(args: any, exec: any) => Promise<any>} */ (async (args, exec) => {
       exec.signal.throwIfAborted()
       const sessionId = /** @type {string | undefined} */ (exec.agent?.session?.id)
       const session = /** @type {MemorySessionLike | null | undefined} */ (exec.agent?.session ?? null)
-      const agentKey = agentKeyOf(/** @type {string | undefined} */ (exec.agent?.session?.header?.agentPreset))
-      const workspaceKey = workspaceKeyOf(/** @type {string | undefined} */ (exec.agent?.session?.header?.cwd))
+      const { agentKey, workspaceKey } = sessionScope(ctx, exec.agent?.session)
       const limit = args.memoryLimit ?? 10
       const retriever = live.retriever ?? null
       const memory = retriever === null
         ? service.query({ text: args.query, limit }, { sessionId, session, agentKey, workspaceKey })
-        : recallViaRetriever(service, retriever, args.query, limit, { sessionId, session, agentKey, workspaceKey })
+        : await recallViaRetriever(service, retriever, args.query, limit, { sessionId, session, agentKey, workspaceKey })
       const history = await recallHistory(
         ctx,
         args.query,
@@ -2249,6 +3024,9 @@ export function makeMemoryRecallTool(service, ctx, live) {
         exec.signal,
         /** @type {string | undefined} */ (exec.agent?.session?.header?.cwd),
         live.recall.windowDays,
+        live.recall.historyScope,
+        live.recall.historyAgents,
+        agentKey,
       )
       return {
         ok: true,
@@ -2273,15 +3051,15 @@ export function makeMemoryRecallTool(service, ctx, live) {
  * @param {string} query - 检索词。
  * @param {number} limit - 返回上限。
  * @param {{sessionId?: string, session?: MemorySessionLike | null, agentKey: string, workspaceKey: string}} opts - {sessionId, session, agentKey, workspaceKey}。
- * @returns {MemoryQueryResult}。
+ * @returns {Promise<MemoryQueryResult>}。
  */
-function recallViaRetriever(service, retriever, query, limit, opts) {
+async function recallViaRetriever(service, retriever, query, limit, opts) {
   const entries = visibleEntries(
     /** @type {Array<{id: string, track: string, scope: string, workspaceKey: string, agentKey: string, text: string, createdAt: number}>} */ (service.store.listEntries()),
     opts.workspaceKey,
     opts.agentKey,
   )
-  const ranked = /** @type {MemoryEntry[]} */ (retriever.retrieve(query, entries))
+  const ranked = /** @type {MemoryEntry[]} */ (await retriever.retrieve(query, entries))
   const shown = ranked.slice(0, limit)
   service.store.bumpRecall(shown.map((entry) => entry.id))
   if (opts.sessionId !== undefined) {
@@ -2298,9 +3076,10 @@ function recallViaRetriever(service, retriever, query, limit, opts) {
 
 /**
  * 近期会话历史召回（sessionQuery 可选；rc.6 记录形状 = {header:{id}}，事件为元数据记录）。
- * 服务端下推：filterSessions 以会话 cwd（原值直传，harness 按存储值比较）与
- * created-at 时间窗收窄候选，再对前 N 个候选做 filterEvents 定位——从"全量列举 +
- * 每候选一次扫描"变为"一次过滤 + ≤N 次定位"。
+ * 服务端下推：filterSessions 按 historyScope（workspace=会话 cwd；global=不限工作区）
+ * 与 created-at 时间窗收窄候选，再对前 N 个候选做 filterEvents 定位。historyAgents=current
+ * 时用 header.agentPreset 做 opt-in 的当前 agent 隔离（投影变化后的精确过滤留给宿主
+ * sessionQuery 的未来能力；默认 all 保持跨 agent 历史召回）。
  * @param {import('@deepseek-ai/cordis').Context} ctx - Cordis 上下文（查 sessionQuery）。
  * @param {string} query - 检索词。
  * @param {number} limit - 最多扫描的会话数。
@@ -2309,17 +3088,20 @@ function recallViaRetriever(service, retriever, query, limit, opts) {
  * @param {AbortSignal} signal - 取消信号。
  * @param {string | undefined} cwd - 当前会话 cwd（服务端 cwd 过滤；缺省不加该过滤器）。
  * @param {number} windowDays - 时间窗（天）；>0 时加 created-at 下界。
+ * @param {'workspace'|'global'} [historyScope] - 历史会话是否限当前工作区（默认 workspace）。
+ * @param {'all'|'current'} [historyAgents] - 是否只召回当前 agentPreset 的历史（默认 all；按 header 近似）。
+ * @param {string} [currentAgentKey] - 当前会话规范化 agent 键（historyAgents=current 用）。
  * @returns {Promise<{available: boolean, sessions: Array<{sessionId: string, matches: number, snippets: string[]}>, error?: string}>}。
  */
-async function recallHistory(ctx, query, limit, snippetCap, snippetChars, signal, cwd, windowDays) {
+async function recallHistory(ctx, query, limit, snippetCap, snippetChars, signal, cwd, windowDays, historyScope = 'workspace', historyAgents = 'all', currentAgentKey = '') {
   const sessionQuery = ctx.get('sessionQuery')
   if (sessionQuery === undefined || sessionQuery === null) {
     return { available: false, sessions: [] }
   }
-  const queryService = /** @type {{filterSessions: (filters: object[], signal?: AbortSignal) => Promise<Array<{header?: {id?: unknown}}>>, filterEvents: (sessionId: string, filters: object[]) => Promise<Array<{seq: number}>>, readSession: (sessionId: string) => Promise<{session?: unknown, events: Array<{seq: number, type?: string, data?: unknown}>}>}} */ (sessionQuery)
+  const queryService = /** @type {{filterSessions: (filters: object[], signal?: AbortSignal) => Promise<Array<{header?: {id?: unknown, agentPreset?: unknown}}>>, filterEvents: (sessionId: string, filters: object[]) => Promise<Array<{seq: number}>>, readSession: (sessionId: string) => Promise<{session?: unknown, events: Array<{seq: number, type?: string, data?: unknown}>}>, readEvent?: (request: {sessionId: string, seq: number, before?: number, after?: number}) => Promise<{target?: {seq: number, type?: string, data?: unknown}, events?: Array<{seq: number, type?: string, data?: unknown}>}>}} */ (sessionQuery)
   try {
     const sessionFilters = []
-    if (typeof cwd === 'string' && cwd.length > 0) {
+    if (historyScope !== 'global' && typeof cwd === 'string' && cwd.length > 0) {
       sessionFilters.push({ kind: 'cwd', values: [cwd] })
     }
     if (Number.isInteger(windowDays) && windowDays > 0) {
@@ -2331,15 +3113,32 @@ async function recallHistory(ctx, query, limit, snippetCap, snippetChars, signal
     for (const record of records.slice(0, limit)) {
       const sessionId = typeof record?.header?.id === 'string' ? record.header.id : ''
       if (sessionId.length === 0) continue
+      if (historyAgents === 'current') {
+        const preset = typeof record?.header?.agentPreset === 'string' ? agentKeyOf(record.header.agentPreset) : ''
+        if (preset !== currentAgentKey) continue
+      }
       const matched = await queryService.filterEvents(sessionId, [{ kind: 'text', text: query }])
       if (matched.length === 0) continue
       // 事件记录是元数据（seq/type/time），片段文本从整段日志按 seq 抽取。
       const snippets = []
       try {
-        const snapshot = await queryService.readSession(sessionId)
-        const bySeq = new Map(snapshot.events.map((event) => [event.seq, event]))
+        /** @type {Map<number, {seq: number, type?: string, data?: unknown}> | undefined} */
+        let fallbackEvents
         for (const hit of matched.slice(0, snippetCap)) {
-          const event = bySeq.get(hit.seq)
+          let event
+          if (typeof queryService.readEvent === 'function') {
+            try {
+              const window = await queryService.readEvent({ sessionId, seq: hit.seq, before: 0, after: 0 })
+              event = window.target
+            } catch {
+              // 单条有界读失败时退回整段日志（保持旧宿主/旧 provider 的兼容路径）。
+            }
+          }
+          if (event === undefined && fallbackEvents === undefined) {
+            const snapshot = await queryService.readSession(sessionId)
+            fallbackEvents = new Map(snapshot.events.map((candidate) => [candidate.seq, candidate]))
+          }
+          if (event === undefined) event = fallbackEvents?.get(hit.seq)
           if (event === undefined) continue
           const text = extractEventText(event)
           if (text.length > 0) snippets.push(text.length > snippetChars ? `${text.slice(0, snippetChars)}…` : text)
@@ -2358,18 +3157,18 @@ async function recallHistory(ctx, query, limit, snippetCap, snippetChars, signal
 
 /**
  * memory_recall 结果渲染（纯函数；language 选文案，未知回退 en）。
- * @param {object} _args - 调用参数（未用）。
+ * @param {{includeId?: boolean}} args - 调用参数（includeId 控制是否渲染 id/version）。
  * @param {object} value - 规范 JSON 结果。
  * @param {string} [language] - 'en' | 'zh'。
  * @returns {Array<{type: 'text', text: string}>} 模型可见文本。
  */
-export function renderMemoryRecallResult(/** @type {object} */ _args, /** @type {RecallToolValue} */ value, language = 'en') {
+export function renderMemoryRecallResult(/** @type {{includeId?: boolean}} */ args, /** @type {RecallToolValue} */ value, language = 'en') {
   const zh = language === 'zh'
   const memoryLine = value.memory.total === 0
     ? (zh ? 'memory：没有条目命中' : 'memory: no entries matched')
     : (zh
-        ? `memory：${value.memory.entries.length} 条命中${value.memory.truncated ? `（共 ${value.memory.total} 条）` : ''}\n${value.memory.entries.map((entry) => `- [${entry.track}/${entry.scope}] ${entry.text}`).join('\n')}`
-        : `memory: ${value.memory.entries.length} match${value.memory.entries.length === 1 ? '' : 'es'}${value.memory.truncated ? ` (of ${value.memory.total})` : ''}\n${value.memory.entries.map((entry) => `- [${entry.track}/${entry.scope}] ${entry.text}`).join('\n')}`)
+        ? `memory：${value.memory.entries.length} 条命中${value.memory.truncated ? `（共 ${value.memory.total} 条）` : ''}\n${value.memory.entries.map((entry) => `- [${entry.track}/${entry.scope}]${args?.includeId === true ? ` id=${entry.id} v${entry.version}` : ''} ${entry.text}`).join('\n')}`
+        : `memory: ${value.memory.entries.length} match${value.memory.entries.length === 1 ? '' : 'es'}${value.memory.truncated ? ` (of ${value.memory.total})` : ''}\n${value.memory.entries.map((entry) => `- [${entry.track}/${entry.scope}]${args?.includeId === true ? ` id=${entry.id} v${entry.version}` : ''} ${entry.text}`).join('\n')}`)
   const historyLines = []
   if (!value.history.available) {
     historyLines.push(value.history.error === undefined
@@ -2399,7 +3198,8 @@ export function renderMemoryRecallResult(/** @type {object} */ _args, /** @type 
  * @param {{panelEntriesLimit: number, panelAuditLimit: number, panel: {enabled: boolean}, language: 'en'|'zh'}} options - 运行期可变值容器。
  */
 export function registerWebRoutes(ctx, service, options) {
-  withService(ctx, 'webServer', (/** @type {{register?: (route: object) => (() => void) | undefined} | null | undefined} */ webServer) => {
+  ctx.inject(['webServer'], (/** @type {import('@deepseek-ai/cordis').Context} */ sctx) => {
+    const webServer = /** @type {{register?: (route: object) => (() => void) | undefined} | null | undefined} */ (sctx.get('webServer'))
     if (typeof webServer?.register !== 'function') return
     // webServer.register 返回的 disposer 是唯一注销途径（重复 exact 路由会抛
     // duplicate route），不随 fiber 自动撤销：逐个收集，末尾挂进一个
@@ -2409,7 +3209,9 @@ export function registerWebRoutes(ctx, service, options) {
     routeDisposers.push(webServer.register({
       kind: 'exact',
       path: '/api/memento/entries',
-      handler: async (/** @type {{url?: string}} */ req, /** @type {PanelResponse} */ res) => {
+      auth: 'required',
+      handler: async (/** @type {{url?: string}} */ req, /** @type {PanelResponse} */ res, /** @type {{principal?: {kind?: string}} | undefined} */ peer) => {
+        if (!allowPanelPeer(peer, res)) return
         try {
           const url = new URL(req.url ?? '', 'http://localhost')
           const filter = {
@@ -2423,7 +3225,7 @@ export function registerWebRoutes(ctx, service, options) {
           const { entries, total, truncated } = service.query({
             ...filter,
             ...(limit === undefined ? {} : { limit }),
-          })
+          }, { bump: false })
           sendPanelJson(res, 200, { entries, total, truncated, budgets: service.budgets(), language: service.language, panel: { enabled: options.panel.enabled } })
         } catch (error) {
           sendPanelJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
@@ -2433,7 +3235,9 @@ export function registerWebRoutes(ctx, service, options) {
     routeDisposers.push(webServer.register({
       kind: 'exact',
       path: '/api/memento/audit',
-      handler: async (/** @type {{url?: string}} */ req, /** @type {PanelResponse} */ res) => {
+      auth: 'required',
+      handler: async (/** @type {{url?: string}} */ req, /** @type {PanelResponse} */ res, /** @type {{principal?: {kind?: string}} | undefined} */ peer) => {
+        if (!allowPanelPeer(peer, res)) return
         try {
           const url = new URL(req.url ?? '', 'http://localhost')
           const raw = Number(url.searchParams.get('limit') ?? String(options.panelAuditLimit))
@@ -2447,7 +3251,9 @@ export function registerWebRoutes(ctx, service, options) {
     routeDisposers.push(webServer.register({
       kind: 'exact',
       path: '/api/memento/proposals',
-      handler: async (/** @type {{url?: string}} */ _req, /** @type {PanelResponse} */ res) => {
+      auth: 'required',
+      handler: async (/** @type {{url?: string}} */ _req, /** @type {PanelResponse} */ res, /** @type {{principal?: {kind?: string}} | undefined} */ peer) => {
+        if (!allowPanelPeer(peer, res)) return
         try {
           // 只读：仅列出 pending 提案；approve/dismiss 走 /memory 命令（用户动作 + 审批门）。
           sendPanelJson(res, 200, { proposals: service.store.proposalList('pending', 50), language: service.language })
@@ -2457,21 +3263,35 @@ export function registerWebRoutes(ctx, service, options) {
       },
     }))
     // 路由随插件生命周期撤销：fiber 卸载时逆序执行全部 disposer。
-    ctx.effect(() => () => {
+    sctx.effect(() => () => {
       for (const dispose of routeDisposers.splice(0).reverse()) dispose?.()
     }, 'memento: web panel routes')
   })
 }
 
+/**
+ * 面板是管理面：只允许 owner peer。3.0 路由会传 peer；测试与旧宿主没有
+ * 第三个参数时保留 route auth: required 的宿主级保护，不凭空拒绝。
+ * @param {{principal?: {kind?: string}} | undefined} peer - 请求 peer。
+ * @param {PanelResponse} res - 响应。
+ * @returns {boolean} 是否继续处理。
+ */
+function allowPanelPeer(peer, res) {
+  if (peer === undefined || peer === null) return true
+  if (peer.principal?.kind === 'owner') return true
+  sendPanelJson(res, 403, { error: 'forbidden' })
+  return false
+}
+
 /** 面板 JSON 响应（node:http）。 */
 function sendPanelJson(/** @type {PanelResponse} */ res, /** @type {number} */ status, /** @type {unknown} */ value) {
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
   res.end(JSON.stringify(value))
 }
 
-export { MemoryError, InvalidInputError, BudgetExceededError, EntryNotFoundError, AmbiguousMatchError, WriteDeniedError, NoAgentError, ProposalNotFoundError, AdapterNotFoundError, AdapterPayloadError }
+export { MemoryError, InvalidInputError, BudgetExceededError, EntryNotFoundError, AmbiguousMatchError, VersionConflictError, WriteDeniedError, NoAgentError, ProposalNotFoundError, AdapterNotFoundError, AdapterPayloadError }
 export { buildWriteReason, isMemoryWriteRequest, applyWritePolicy, normalizeWritePolicy, resolveWritePolicy, validateWritePolicies, parseWriteReason }
-export { openMemoryStore, resolveDbPath }
+export { openMemoryStore, openJsonMemoryStore, resolveDbPath }
 export { renderSnapshot, visibleEntries }
 export { workspaceKeyOf }
 export { validateBudgets, budgetReport, budgetLimits, checkBudget }

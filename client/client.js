@@ -53,8 +53,6 @@ function setPanelButtonVisible(visible) {
   if (panelOpenButton === null) panelOpenButton = document.getElementById('mem-open')
   if (panelOpenButton !== null) {
     panelOpenButton.style.display = visible ? '' : 'none'
-  } else if (visible) {
-    void bootPanel()
   }
 }
 
@@ -155,68 +153,131 @@ const STRINGS = {
  * @property {string} scope
  * @property {string} text
  * @property {number} createdAt
+ * @property {'add'|'replace'|'remove'} [action]
+ * @property {string | null} [targetId]
+ * @property {string[]} [tags]
  */
+/**
+ * 面板 API 的浏览器 URL。DSH 公共部署可以把应用挂在挂载前缀下（例如 /ui/）：
+ * 监听器仍服务 origin-root 路由，但浏览器必须请求 /ui/api/...。相对 document.baseURI
+ * 解析即可同时覆盖根路径和挂载前缀；没有 DOM 的测试环境回退 origin-root。
+ * @param {string} endpoint - 以 entries/audit/proposals 开头的相对路径。
+ * @returns {string} 浏览器请求 URL。
+ */
+function panelApi(endpoint) {
+  const relative = endpoint.replace(/^\/+/, '')
+  if (typeof document !== 'undefined' && typeof document.baseURI === 'string' && document.baseURI.length > 0) {
+    try {
+      return new URL(`api/memento/${relative}`, document.baseURI).toString()
+    } catch {
+      // 非法 baseURI（极旧宿主/测试）时回退 root 路径，不让面板崩溃。
+    }
+  }
+  return `/api/memento/${relative}`
+}
+
 /**
  * 启动探测：panel.enabled=false 时入口按钮不渲染（设置面板可随时改回）；
  * 探测失败按开启处理，行为与未引入开关前的版本一致。
  * @returns {Promise<{enabled: boolean, language: string}>}。
  */
-async function probePanelState() {
-  try {
-    const response = await fetch('/api/memento/entries?limit=1')
+    async function probePanelState() {
+      try {
+        const response = await fetch(panelApi('entries?limit=1'))
     if (response.ok) {
       const data = await response.json()
       if (data.error === undefined) {
         return { enabled: data.panel?.enabled !== false, language: data.language ?? 'en' }
       }
     }
+
   } catch {
     // 探测失败：保持默认开启。
   }
   return { enabled: true, language: 'en' }
 }
 
-async function bootPanel() {
-  const state = await probePanelState()
-  if (!state.enabled) return
-  installPanel(state)
+/**
+ * shell.overlay 的 React 宿主：只提供一个稳定容器，真实面板仍由 installPanel
+ * 构建（固定定位）。这样卸载由 slot/Cordis 生命周期负责，不再把节点永久挂到
+ * document.body 上。
+ * @param {unknown} node - React ref 传入的容器节点（卸载时为 null）。
+ * @returns {void}
+ */
+/** @type {(() => void) | null} */
+let panelDispose = null
+const attachPanelNode = (/** @type {Element | null | undefined} */ node) => {
+  panelDispose?.()
+  panelDispose = null
+  if (node === null || node === undefined) return
+  let active = true
+  /** @type {(() => void) | null} */
+  let cleanup = null
+  panelDispose = () => {
+    active = false
+    if (cleanup !== null) {
+      cleanup()
+      cleanup = null
+    }
+    panelDispose = null
+  }
+  void (async () => {
+    const state = await probePanelState()
+    if (!active || !state.enabled) return
+    cleanup = installPanel(state, node)
+    if (!active) {
+      cleanup()
+      cleanup = null
+    }
+  })()
+}
+
+/**
+ * shell.overlay 槽位组件。只渲染一个带 ref 的 div；面板 DOM 在该节点挂载后安装。
+ * @returns {unknown} React 元素。
+ */
+function MementoOverlay() {
+  return jsx('div', { ref: attachPanelNode, 'data-dsh-memento-overlay': '1' })
 }
 
 /**
  * 挂载面板（入口按钮 + 抽屉）。
  * @param {{enabled: boolean, language: string}} state - 启动探测结果。
- * @returns {void}
+ * @param {Element} container - slot 提供的挂载点。
+ * @returns {() => void} 清理函数（移除节点、样式与 window 监听）。
  */
-function installPanel(state) {
-  if (document.getElementById(PANEL_ID)) return
+function installPanel(state, container) {
   let S = STRINGS[state.language] ?? STRINGS.en
 
   const style = document.createElement('style')
   style.textContent = `
-#dsh-memento-panel { position: fixed; z-index: 2147483000; font: 13px/1.5 system-ui, "Segoe UI", sans-serif; }
+#dsh-memento-panel { position: fixed; z-index: 2147483000; font: 13px/1.5 system-ui, "Segoe UI", sans-serif; color: var(--dsw-alias-fg, #d7e2f2); }
 #mem-open { position: fixed; right: 16px; bottom: 56px; z-index: 2147483000; padding: 8px 14px; border: 1px solid #3f6fae;
-  border-radius: 999px; background: #0d1526; color: #7db4ff; cursor: grab; touch-action: none; user-select: none;
+  border-color: var(--dsw-alias-border-l2, #3f6fae); border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2, #0d1526); color: var(--dsw-alias-brand-primary, #7db4ff);
+  cursor: grab; touch-action: none; user-select: none;
   box-shadow: 0 4px 14px rgba(0,0,0,.35); }
-#mem-open:hover { background: #16233c; }
+#mem-open:hover { background: var(--dsw-alias-bg-layer-3, #16233c); }
 #mem-open[data-dragging="1"] { cursor: grabbing; }
 @media (max-width: 640px) { #mem-open:not([data-positioned="1"]) { bottom: 132px; } }
 #mem-drawer { position: fixed; right: 0; top: 0; bottom: 0; width: 460px; max-width: 92vw; display: flex; flex-direction: column;
-  background: #101827; color: #d7e2f2; border-left: 1px solid #24344d; box-shadow: -8px 0 24px rgba(0,0,0,.4); }
-#mem-head { padding: 10px 12px; border-bottom: 1px solid #24344d; display: flex; gap: 8px; align-items: center; }
+  background: var(--dsw-alias-bg-base, #101827); color: var(--dsw-alias-fg, #d7e2f2);
+  border-left: 1px solid var(--dsw-alias-border-l2, #24344d); box-shadow: -8px 0 24px rgba(0,0,0,.4); }
+#mem-head { padding: 10px 12px; border-bottom: 1px solid var(--dsw-alias-border-l2, #24344d); display: flex; gap: 8px; align-items: center; }
 #mem-head b { flex: 1; }
-#mem-head button { background: #1c2a42; color: #cfe1f7; border: 1px solid #2f4466; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
-#mem-head button:hover { background: #27395a; }
-#mem-filter { margin: 8px 12px; padding: 6px 8px; background: #0b1120; color: #d7e2f2; border: 1px solid #24344d; border-radius: 6px; }
+#mem-head button { background: var(--dsw-alias-bg-layer-2, #1c2a42); color: var(--dsw-alias-fg, #cfe1f7); border: 1px solid var(--dsw-alias-border-l2, #2f4466); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+#mem-head button:hover { background: var(--dsw-alias-bg-layer-3, #27395a); }
+#mem-filter { margin: 8px 12px; padding: 6px 8px; background: var(--dsw-alias-bg-l1, #0b1120); color: var(--dsw-alias-fg, #d7e2f2); border: 1px solid var(--dsw-alias-border-l2, #24344d); border-radius: 6px; }
 #mem-body { flex: 1; overflow: auto; padding: 0 12px 12px; }
-.mem-group { margin: 10px 0 4px; color: #8fb4e8; }
-.mem-entry { padding: 6px 8px; margin: 3px 0; border: 1px solid #24344d; border-radius: 8px; background: #131e33; }
-.mem-entry .t { display: block; color: #e6eefb; }
-.mem-entry .m { display: block; color: #9fb4d4; font-size: 11px; }
-.mem-bar { height: 6px; margin: 6px 0 2px; background: #0b1120; border-radius: 3px; overflow: hidden; border: 1px solid #24344d; }
-.mem-bar i { display: block; height: 100%; background: #3f6fae; }
-.mem-row { margin: 6px 0; color: #9fb4d4; }
-.mem-audit { margin: 6px 0; padding: 4px 8px; border-left: 2px solid #3f6fae; color: #9fb4d4; font-size: 12px; }
-.mem-empty { color: #8fa8cc; margin: 10px 0; }
+.mem-group { margin: 10px 0 4px; color: var(--dsw-alias-label-secondary, #8fb4e8); }
+.mem-entry { padding: 6px 8px; margin: 3px 0; border: 1px solid var(--dsw-alias-border-l2, #24344d); border-radius: 8px; background: var(--dsw-alias-bg-layer-1, #131e33); }
+.mem-entry .t { display: block; color: var(--dsw-alias-fg, #e6eefb); }
+.mem-entry .m { display: block; color: var(--dsw-alias-label-secondary, #9fb4d4); font-size: 11px; }
+.mem-bar { height: 6px; margin: 6px 0 2px; background: var(--dsw-alias-bg-l1, #0b1120); border-radius: 3px; overflow: hidden; border: 1px solid var(--dsw-alias-border-l2, #24344d); }
+.mem-bar i { display: block; height: 100%; background: var(--dsw-alias-brand-primary, #3f6fae); }
+.mem-row { margin: 6px 0; color: var(--dsw-alias-label-secondary, #9fb4d4); }
+.mem-audit { margin: 6px 0; padding: 4px 8px; border-left: 2px solid var(--dsw-alias-brand-primary, #3f6fae); color: var(--dsw-alias-label-secondary, #9fb4d4); font-size: 12px; }
+.mem-empty { color: var(--dsw-alias-label-tertiary, #8fa8cc); margin: 10px 0; }
 `
 
   const openBtn = document.createElement('button')
@@ -239,7 +300,7 @@ function installPanel(state) {
   `
   root.appendChild(openBtn)
   root.appendChild(drawer)
-  document.body.appendChild(root)
+  container.appendChild(root)
   document.head.appendChild(style)
 
   const body = document.getElementById('mem-body')
@@ -401,8 +462,9 @@ function installPanel(state) {
     const rect = openBtn.getBoundingClientRect()
     applyFabPosition(rect.left, rect.top)
   }
-  window.addEventListener('resize', reclampFab)
-  window.addEventListener('orientationchange', reclampFab)
+  const onViewportChange = () => reclampFab()
+  window.addEventListener('resize', onViewportChange)
+  window.addEventListener('orientationchange', onViewportChange)
 
   /**
    * 按服务端 language 切换文案并刷新静态标签（语言随配置，运行期不变）。
@@ -498,13 +560,20 @@ function installPanel(state) {
       slot.innerHTML = `<div class="mem-empty">${S.proposalsEmpty}</div>`
       return
     }
-    slot.innerHTML = proposals.map((proposal) =>
-      `<div class="mem-audit">[${escapeHtml(proposal.id)}] ${escapeHtml(proposal.track)}/${escapeHtml(proposal.scope)} · ${escapeHtml(proposal.text.length > 160 ? `${proposal.text.slice(0, 160)}…` : proposal.text)}</div>`).join('')
+    slot.innerHTML = proposals.map((proposal) => {
+      const action = proposal.action !== undefined && proposal.action !== 'add'
+        ? `[${escapeHtml(proposal.action)}${proposal.targetId ? `:${escapeHtml(proposal.targetId)}` : ''}] `
+        : ''
+      const tags = Array.isArray(proposal.tags) && proposal.tags.length > 0
+        ? `[tags:${escapeHtml(proposal.tags.join(','))}] `
+        : ''
+      return `<div class="mem-audit">[${escapeHtml(proposal.id)}] ${escapeHtml(proposal.track)}/${escapeHtml(proposal.scope)} · ${action}${tags}${escapeHtml(proposal.text.length > 160 ? `${proposal.text.slice(0, 160)}…` : proposal.text)}</div>`
+    }).join('')
   }
 
   const refresh = async () => {
     try {
-      const response = await fetch('/api/memento/entries?limit=200')
+      const response = await fetch(panelApi('entries?limit=200'))
       if (!response.ok) throw new Error(`entries ${response.status}`)
       const data = await response.json()
       if (data.error !== undefined) throw new Error(data.error)
@@ -514,11 +583,11 @@ function installPanel(state) {
       lastTruncated = data.truncated === true
       render()
       renderBudget(data.budgets)
-      void fetch('/api/memento/audit?limit=20')
+      void fetch(panelApi('audit?limit=20'))
         .then((res) => res.json())
         .then((audit) => renderAudit(audit.rows))
         .catch(() => renderAudit([]))
-      void fetch('/api/memento/proposals')
+      void fetch(panelApi('proposals'))
         .then((res) => res.json())
         .then((data) => renderProposals(data.proposals))
         .catch(() => renderProposals([]))
@@ -541,6 +610,19 @@ function installPanel(state) {
     lastFilter = filter.value
     render()
   })
+
+  return () => {
+    window.removeEventListener?.('resize', onViewportChange)
+    window.removeEventListener?.('orientationchange', onViewportChange)
+    try {
+      root.remove?.()
+      if (root.parentNode !== undefined && root.parentNode !== null) root.parentNode.removeChild(root)
+      style.remove?.()
+    } catch {
+      // 节点可能已被宿主/热重载移除；清理保持幂等。
+    }
+    if (panelOpenButton === openBtn) panelOpenButton = null
+  }
 }
 
 /**
@@ -610,6 +692,69 @@ function escapeHtml(value) {
         return UNAVAILABLE_SCOPE
       }
 
+      /**
+       * 设置句柄的服务生命周期代理。
+       *
+       * DSH 0.3.0 的客户端服务按需激活：memento 的 apply 可能早于 ui-settings 的
+       * configForms 激活。一次解析并缓存 UNAVAILABLE 会让设置卡片永久只读（0.3.0-rc.1
+       * 抓图已记录该症状）。这里监听 Cordis 的 internal/service（provide 与移除都会发），
+       * 在服务出现/替换/消失时切换底层 ConfigForm 并通知卡片重渲染；旧线 settingsScope
+       * 同样处理。不把任一设置服务写进 inject，避免另一条宿主线的 fiber 永久 PENDING。
+       * @param {any} ctx - 客户端上下文。
+       * @returns {{getSnapshot: () => any, subscribe: (fn: () => void) => () => void, set: (field: string, value: unknown) => Promise<boolean>, dispose: () => void}} 代理句柄。
+       */
+      function createLiveSettingsScope(ctx) {
+        /** @type {Set<() => void>} */
+        const listeners = new Set()
+        let disposed = false
+        let current = resolveSettingsScope(ctx)
+        /** @type {() => void} */
+        let unsubscribeCurrent = subscribeScope(current)
+        /** @type {Array<() => void>} */
+        const offs = []
+        const notify = () => {
+          if (disposed) return
+          for (const listener of [...listeners]) listener()
+        }
+        const rebind = () => {
+          if (disposed) return
+          const next = resolveSettingsScope(ctx)
+          if (next === current) return
+          unsubscribeCurrent()
+          current = next
+          unsubscribeCurrent = subscribeScope(current)
+          notify()
+        }
+        if (typeof ctx.on === 'function') {
+          const off = ctx.on('internal/service', (/** @type {string} */ name) => {
+            if (name === 'configForms' || name === 'settingsScope') rebind()
+          })
+          if (typeof off === 'function') offs.push(off)
+        }
+        function subscribeScope(/** @type {any} */ scope) {
+          if (scope === undefined || scope === null || typeof scope.subscribe !== 'function') return () => {}
+          const off = scope.subscribe(/** @type {() => void} */ () => {
+            if (!disposed) notify()
+          })
+          return typeof off === 'function' ? off : () => {}
+        }
+        return {
+          getSnapshot: () => current.getSnapshot(),
+          subscribe(/** @type {() => void} */ fn) {
+            listeners.add(fn)
+            return () => { listeners.delete(fn) }
+          },
+          set: (/** @type {string} */ field, /** @type {unknown} */ value) => current.set(field, value),
+          dispose() {
+            if (disposed) return
+            disposed = true
+            unsubscribeCurrent()
+            for (const off of offs.splice(0)) off()
+            listeners.clear()
+          },
+        }
+      }
+
       /** 卡片文案（en 源文 / zh 译文；语言跟随 namespace value.language，保存后即时切换）。 */
       /** @type {Record<string, Record<string, string>>} */
       const CARD_STRINGS = {
@@ -642,16 +787,32 @@ function escapeHtml(value) {
           recallSnippetCap: 'snippets per session',
           recallSnippetChars: 'snippet characters',
           recallWindowDays: 'history window (days)',
+          recallHistoryScope: 'history scope',
+          recallHistoryAgents: 'history agents',
+          recallTaskAware: 'Task-aware recall (pre-step, excludes baseline)',
+          recallTaskLimit: 'task recall entries',
+          recallTaskMaxChars: 'task recall max characters',
           panelEntriesLimit: 'entries page limit',
           panelAuditLimit: 'audit page limit',
           proposalsEnabled: 'Generate proposals after compaction',
           proposalsMaxChars: 'proposal max characters',
           proposalsMaxPending: 'max pending proposals',
+          proposalsSourceGoal: 'Goal completion proposals',
+          proposalsSourceTeamTask: 'Team task completion proposals',
+          proposalsSourceWorkflow: 'Workflow completion proposals',
+          proposalsSourceFeedback: 'Human feedback proposals (privacy-sensitive)',
+          sharedUserGlobals: 'Share user-global writes across presets',
+          storageBackend: 'Storage backend (sqlite / single-document JSON)',
           dbPath: 'Memory database path',
           dbPathHint: 'Empty = default ($DSH_HOME/dsh-memento/memory.db). Saving reopens the store immediately.',
           snapshotOrder: 'Snapshot section order',
+          snapshotDelivery: 'Snapshot delivery (system section / runtime context)',
+          snapshotRefresh: 'Snapshot refresh (frozen / live)',
+          snapshotContextOrder: 'Runtime context order',
+          snapshotDeltaMaxChars: 'Delta snapshot max characters',
           auditRetentionDays: 'Audit retention (days, 0 = unlimited)',
           retrievalVector: 'Vector recall (when an embedding provider exists)',
+          retrievalEmbeddingId: 'Embedding provider id',
           reloadHint: 'Applied after DSH reload',
           overridden: 'Overridden',
           reset: 'Reset',
@@ -694,16 +855,32 @@ function escapeHtml(value) {
           recallSnippetCap: '每会话片段数',
           recallSnippetChars: '片段字符数',
           recallWindowDays: '历史窗口（天）',
+          recallHistoryScope: '历史范围',
+          recallHistoryAgents: '历史 agent 过滤',
+          recallTaskAware: '任务感知召回（pre-step，排除 baseline）',
+          recallTaskLimit: '任务召回条目数',
+          recallTaskMaxChars: '任务召回最大字符数',
           panelEntriesLimit: '条目单页上限',
           panelAuditLimit: '审计单页上限',
           proposalsEnabled: '压缩结束后生成提案',
           proposalsMaxChars: '提案最大字符数',
           proposalsMaxPending: '待审批提案上限',
+          proposalsSourceGoal: '目标完成提案',
+          proposalsSourceTeamTask: '团队任务完成提案',
+          proposalsSourceWorkflow: '工作流结束提案',
+          proposalsSourceFeedback: '人工反馈提案（隐私敏感）',
+          sharedUserGlobals: 'user-global 写入跨 preset 共享',
+          storageBackend: '存储后端（sqlite / 单文档 JSON）',
           dbPath: '记忆库路径',
           dbPathHint: '留空 = 默认（$DSH_HOME/dsh-memento/memory.db）。保存后立即重开记忆库。',
           snapshotOrder: '快照段注入顺序',
+          snapshotDelivery: '快照投递面（system / context）',
+          snapshotRefresh: '快照刷新策略（frozen / live）',
+          snapshotContextOrder: 'runtime context 顺序',
+          snapshotDeltaMaxChars: 'delta 快照最大字符数',
           auditRetentionDays: '审计保留天数（0 = 不限）',
           retrievalVector: '向量召回（存在 embedding provider 时）',
+          retrievalEmbeddingId: 'Embedding provider id',
           reloadHint: 'DSH 重载后生效',
           overridden: '已覆盖',
           reset: '重置',
@@ -800,18 +977,34 @@ function escapeHtml(value) {
         { path: 'recall.snippetCap', kind: 'number', key: 'recallSnippetCap' },
         { path: 'recall.snippetChars', kind: 'number', key: 'recallSnippetChars' },
         { path: 'recall.windowDays', kind: 'number', key: 'recallWindowDays' },
+        { path: 'recall.historyScope', kind: 'choice', choices: ['workspace', 'global'], key: 'recallHistoryScope' },
+        { path: 'recall.historyAgents', kind: 'choice', choices: ['all', 'current'], key: 'recallHistoryAgents' },
+        { path: 'recall.taskAware', kind: 'bool', key: 'recallTaskAware' },
+        { path: 'recall.taskRecallLimit', kind: 'number', key: 'recallTaskLimit' },
+        { path: 'recall.taskRecallMaxChars', kind: 'number', key: 'recallTaskMaxChars' },
         { path: 'panelEntriesLimit', kind: 'number', key: 'panelEntriesLimit' },
         { path: 'panelAuditLimit', kind: 'number', key: 'panelAuditLimit' },
         { path: 'proposals.enabled', kind: 'bool', key: 'proposalsEnabled' },
         { path: 'proposals.maxChars', kind: 'number', key: 'proposalsMaxChars' },
         { path: 'proposals.maxPending', kind: 'number', key: 'proposalsMaxPending' },
+        { path: 'proposals.sources.goal', kind: 'bool', key: 'proposalsSourceGoal' },
+        { path: 'proposals.sources.teamTask', kind: 'bool', key: 'proposalsSourceTeamTask' },
+        { path: 'proposals.sources.workflow', kind: 'bool', key: 'proposalsSourceWorkflow' },
+        { path: 'proposals.sources.feedback', kind: 'bool', key: 'proposalsSourceFeedback' },
+        { path: 'sharedUserGlobals', kind: 'bool', key: 'sharedUserGlobals' },
+        { path: 'storageBackend', kind: 'choice', choices: ['sqlite', 'json'], key: 'storageBackend' },
         { path: 'dbPath', kind: 'text', key: 'dbPath' },
         { path: 'snapshotOrder', kind: 'number', key: 'snapshotOrder' },
+        { path: 'snapshotDelivery', kind: 'choice', choices: ['system', 'context'], key: 'snapshotDelivery' },
+        { path: 'snapshotRefresh', kind: 'choice', choices: ['frozen', 'live', 'delta'], key: 'snapshotRefresh' },
+        { path: 'snapshotContextOrder', kind: 'number', key: 'snapshotContextOrder' },
+        { path: 'snapshotDeltaMaxChars', kind: 'number', key: 'snapshotDeltaMaxChars' },
         { path: 'auditRetentionDays', kind: 'number', key: 'auditRetentionDays' },
         { path: 'retrieval.vector', kind: 'bool', key: 'retrievalVector' },
+        { path: 'retrieval.embeddingId', kind: 'text', key: 'retrievalEmbeddingId' },
       ]
       const SPEC_BY_PATH = new Map(FIELD_SPECS.map((spec) => [spec.path, spec]))
-      const RELOAD_PATHS = new Set(['snapshotOrder'])
+      const RELOAD_PATHS = new Set(['snapshotOrder', 'snapshotDelivery', 'snapshotRefresh', 'snapshotContextOrder'])
 
       /**
        * 草稿文本 → 顶层字段写入计划；无法解析的草稿返回 undefined（阻塞保存）。
@@ -1026,16 +1219,16 @@ function escapeHtml(value) {
 
       /** 字段分组（卡片 UI 布局；reload 组标注重载生效）。 */
       const FIELD_GROUPS = [
-        { key: 'sectionPermissions', paths: ['writePolicy', 'writePolicies'] },
+        { key: 'sectionPermissions', paths: ['writePolicy', 'writePolicies', 'sharedUserGlobals'] },
         { key: 'sectionPanel', paths: ['panel.enabled'] },
         { key: 'sectionLanguage', paths: ['language'] },
         { key: 'sectionBudgets', paths: ['budgets.user.userGlobal', 'budgets.user.workspace', 'budgets.agent.userGlobal', 'budgets.agent.workspace'] },
         { key: 'sectionLimits', paths: ['maxEntriesPerQuery', 'commandListLimit', 'commandAuditLimit'] },
-        { key: 'sectionRecall', paths: ['recall.historyLimitDefault', 'recall.snippetCap', 'recall.snippetChars', 'recall.windowDays', 'retrieval.vector'] },
+        { key: 'sectionRecall', paths: ['recall.historyLimitDefault', 'recall.snippetCap', 'recall.snippetChars', 'recall.windowDays', 'recall.historyScope', 'recall.historyAgents', 'recall.taskAware', 'recall.taskRecallLimit', 'recall.taskRecallMaxChars', 'retrieval.vector', 'retrieval.embeddingId'] },
         { key: 'sectionPanelPage', paths: ['panelEntriesLimit', 'panelAuditLimit'] },
-        { key: 'sectionProposals', paths: ['proposals.enabled', 'proposals.maxChars', 'proposals.maxPending'] },
-        { key: 'sectionStorage', paths: ['dbPath', 'auditRetentionDays'] },
-        { key: 'sectionAdvanced', paths: ['snapshotOrder'] },
+        { key: 'sectionProposals', paths: ['proposals.enabled', 'proposals.maxChars', 'proposals.maxPending', 'proposals.sources.goal', 'proposals.sources.teamTask', 'proposals.sources.workflow', 'proposals.sources.feedback'] },
+        { key: 'sectionStorage', paths: ['storageBackend', 'dbPath', 'auditRetentionDays'] },
+        { key: 'sectionAdvanced', paths: ['snapshotOrder', 'snapshotDelivery', 'snapshotRefresh', 'snapshotContextOrder', 'snapshotDeltaMaxChars'] },
       ]
 
       let styleInstalled = false
@@ -1196,7 +1389,6 @@ function escapeHtml(value) {
        * @returns {void}
        */
       function apply(ctx) {
-        void bootPanel()
         if (!styleInstalled && typeof document !== 'undefined') {
           styleInstalled = true
           const tag = document.createElement('style')
@@ -1204,7 +1396,9 @@ function escapeHtml(value) {
           tag.textContent = CARD_CSS
           document.head.appendChild(tag)
         }
-        const controller = new MementoCardController(resolveSettingsScope(ctx))
+        const settingsScope = createLiveSettingsScope(ctx)
+        const controller = new MementoCardController(settingsScope)
+        ctx.effect(() => () => settingsScope.dispose(), 'dsh-memento: settings scope')
         ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',
           id: 'dsh-memento',
@@ -1212,6 +1406,10 @@ function escapeHtml(value) {
           label: 'dsh-memento',
           inject: () => controller.inject(),
         }, MementoSection)), 'dsh-memento: settings section')
+        ctx.effect(() => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay',
+          id: 'dsh-memento.panel',
+        }, MementoOverlay)), 'dsh-memento: overlay slot')
       }
 
       return {

@@ -33,6 +33,37 @@ export type MemoryWritePolicy = 'ask' | 'auto' | 'off'
 
 export type MemoryAction = 'add' | 'replace' | 'remove' | 'consolidate' | 'query' | 'propose' | 'seed'
 
+/** 待审批提案（compaction 摘要或手动/程序化捕获；批准前不是记忆条目）。 */
+export interface MemoryProposal {
+  id: string
+  kind: string
+  track: MemoryTrack
+  scope: MemoryScope
+  workspaceKey: string
+  agentKey: string
+  text: string
+  source: string
+  sessionId: string | null
+  tags: string[]
+  action: 'add' | 'replace' | 'remove'
+  targetId: string | null
+  targetVersion: number | null
+  status: string
+  createdAt: number
+  decidedAt: number | null
+}
+
+/** 成功变更后的 Cordis memory/changed 事件载荷。 */
+export interface MemoryChangeEvent {
+  action: 'add' | 'replace' | 'remove' | 'consolidate' | 'seed' | 'propose'
+  entry?: MemoryEntry
+  previous?: MemoryEntry
+  entries?: MemoryEntry[]
+  removed?: MemoryEntry[]
+  proposal?: MemoryProposal
+  sessionId: string | null
+}
+
 /** 落盘条目（审计/会话事件的载荷形状）。 */
 export interface MemoryEntry {
   /** 条目 id（本插件生成，UUID v4，跨会话稳定）。 */
@@ -139,23 +170,26 @@ export interface MemoryService {
   /** 子串查询（无审批）；带 sessionId 时记 recalled 审计，带 session 时按已知事件类型自适应派发 memory/recalled。
    *  opts.agentKey/opts.workspaceKey 给定时按会话可见集过滤（共享层 + 指定 agent 键 + 指定 cwd 的
    *  workspace 层；user-global 全见）；缺省不过滤（管理面全量视图）。 */
-  query(filter?: { track?: MemoryTrack; scope?: MemoryScope; text?: string; limit?: number }, opts?: { sessionId?: string; session?: MemorySessionLike | null; agentKey?: string; workspaceKey?: string }): MemoryQueryResult
+  query(filter?: { track?: MemoryTrack; scope?: MemoryScope; text?: string; id?: string; limit?: number; tags?: string[] }, opts?: { sessionId?: string; session?: MemorySessionLike | null; agentKey?: string; workspaceKey?: string; bump?: boolean }): MemoryQueryResult
 
   /** 新增条目（审批门 + 预算门）。 */
   add(input: MemoryEntryInput, write: MemoryWriteContext): Promise<{ entry: MemoryEntry; usage: MemoryUsage }>
 
   /** 按唯一子串替换（审批门 + 预算门；零/多命中报错）。写定位 = 会话可见集：
    *  agentKey/workspaceKey 显式给定则覆盖写方会话的推导值。审批载荷携带将被改写的旧条目全文。 */
-  replace(input: { track: MemoryTrack; scope: MemoryScope; match: string; text: string; source?: string; agentKey?: string; workspaceKey?: string; tags?: string[] }, write: MemoryWriteContext): Promise<{ previous: MemoryEntry; entry: MemoryEntry; usage: MemoryUsage }>
+  replace(input: { track: MemoryTrack; scope: MemoryScope; match?: string; id?: string; expectedVersion?: number; text: string; source?: string; agentKey?: string; workspaceKey?: string; tags?: string[] }, write: MemoryWriteContext): Promise<{ previous: MemoryEntry; entry: MemoryEntry; usage: MemoryUsage }>
 
   /** 按唯一子串删除（审批门；零/多命中报错）。写定位 = 会话可见集；审批载荷携带将被删除的条目全文。 */
-  remove(input: { track: MemoryTrack; scope: MemoryScope; match: string; agentKey?: string; workspaceKey?: string }, write: MemoryWriteContext): Promise<{ entry: MemoryEntry; usage: MemoryUsage }>
+  remove(input: { track: MemoryTrack; scope: MemoryScope; match?: string; id?: string; expectedVersion?: number; agentKey?: string; workspaceKey?: string }, write: MemoryWriteContext): Promise<{ entry: MemoryEntry; usage: MemoryUsage }>
 
   /** 整合多条为一条（一次审批 + Provider 单事务原子执行；零/多命中或超预算响亮失败）。 */
   consolidate(input: { track: MemoryTrack; scope: MemoryScope; matches: string[]; text: string; source?: string; workspaceKey?: string; agentKey?: string; tags?: string[] }, write: MemoryWriteContext): Promise<{ removed: MemoryEntry[]; entry: MemoryEntry; usage: MemoryUsage }>
 
   /** 批量种子（一次 ask 审批整批；任一条超预算整批拒绝）。 */
   seed(inputs: MemoryEntryInput[], write: MemoryWriteContext): Promise<{ added: number; entries: MemoryEntry[] }>
+
+  /** 登记一条待审批提案（不写记忆、不走审批门；批准后才经写方法落盘）。 */
+  propose(input: { track?: MemoryTrack; scope?: MemoryScope; text?: string; source?: string; workspaceKey?: string; agentKey?: string; tags?: string[]; action?: 'add' | 'replace' | 'remove'; targetId?: string | null; targetVersion?: number | null }, write?: MemoryWriteContext): MemoryProposal
 }
 
 /** 适配器描述（/memory adapters 与接入指南展示面）。 */
@@ -205,7 +239,7 @@ export interface EmbeddingProvider {
   /** 固定向量维度（正整数）。 */
   dimensions: number
   /** 文本数组 → 等长向量数组（每向量长 dimensions）。 */
-  embed(texts: string[]): number[][]
+  embed(texts: string[]): number[][] | Promise<number[][]>
 }
 
 /** 嵌入 Provider 描述（/introspection 展示面）。 */
@@ -220,6 +254,8 @@ export interface EmbeddingProviderDescriptor {
 export interface MemoryEmbeddingService {
   /** 注册 provider（返回 disposer；id 冲突响亮失败）。 */
   register(provider: EmbeddingProvider): () => void
+  /** 订阅注册/注销变化（返回 disposer）。 */
+  subscribe(listener: (event: { type: 'register' | 'unregister'; provider: EmbeddingProvider }) => void): () => void
   /** 已注册 provider 描述（按 id 排序）。 */
   list(): EmbeddingProviderDescriptor[]
   /** 按 id 取 provider（缺省 undefined；调用方据此优雅降级）。 */
@@ -239,7 +275,7 @@ export interface RetrievalProvider {
   /** 检索类别（'vector' = 语义检索）。 */
   kind: 'substring' | 'vector'
   /** 检索：返回按相关度降序的全部命中（不截断）。 */
-  retrieve(query: string, entries: Array<{ id: string; text: string; recallCount?: number; updatedAt?: number }>): Array<{ id: string; text: string; recallCount?: number; updatedAt?: number }>
+  retrieve(query: string, entries: Array<{ id: string; text: string; recallCount?: number; updatedAt?: number; version?: number }>): Array<{ id: string; text: string; recallCount?: number; updatedAt?: number; version?: number }> | Promise<Array<{ id: string; text: string; recallCount?: number; updatedAt?: number; version?: number }>>
 }
 
 /** 检索 Provider 描述（/introspection 展示面）。 */
@@ -280,6 +316,8 @@ declare module '@deepseek-ai/cordis' {
     'approval/request'(req: unknown, next: () => Promise<string>): Promise<string>
     /** 可选服务就绪通知（withService 用）。 */
     'internal/service'(name: string): void
+    /** 记忆成功变更或产生提案后的进程内通知（不持久化；消费者可据此刷新索引/UI）。 */
+    'memory/changed'(change: MemoryChangeEvent): void
     /** 会话事件桥（auto-capture 等观察面用）。 */
     'session/event'(session: unknown, event: unknown): void
   }

@@ -11,6 +11,7 @@ import {
   handleMemoryCommand,
   DEFAULT_BUDGETS,
 } from '../index.mjs'
+import { capturePendingProposal } from '../lib/proposals.mjs'
 import { createMockCtx, makeSession, makeAgent, makeExec } from './helpers/mock-ctx.mjs'
 
 /** 经 mock 事件总线裁决的审批服务（与 v2 集成测试同款）。 */
@@ -92,6 +93,169 @@ test('auto-capture：压缩成功后生成 pending 提案并落审计；同会�
   assert.equal(audit.length, 1)
   assert.equal(audit[0].text, '压缩摘要甲')
   assert.equal(audit[0].sessionId, 's-compact')
+})
+
+test('opt-in 提案源：goal/team/workflow/feedback 默认关闭；开启后只产 pending proposal', (t) => {
+  const off = mount()
+  t.after(() => teardown(off))
+  const offService = off.mock.services.get('memory')
+  const session = makeSession({ id: 's-sources', cwd: '/workspace/A', agentPreset: 'coding' })
+  off.mock.ctx.emit('session/event', session, {
+    type: 'goal/change',
+    data: { operation: 'complete', goal: { id: 'goal-1', objective: '完成文档', phase: 'complete' } },
+  })
+  off.mock.ctx.emit('session/event', session, {
+    type: 'feedback/record',
+    data: { text: '以后用中文回复', category: 'style' },
+  })
+  assert.equal(offService.store.proposalList('pending').length, 0, '默认全部关闭')
+
+  const mounted = mount({
+    proposals: {
+      enabled: true,
+      maxChars: 2000,
+      maxPending: 8,
+      sources: { goal: true, teamTask: true, workflow: true, feedback: true },
+    },
+  })
+  t.after(() => teardown(mounted))
+  const service = mounted.mock.services.get('memory')
+  mounted.mock.ctx.emit('session/event', session, {
+    type: 'goal/change',
+    data: { operation: 'complete', goal: { id: 'goal-1', objective: '完成文档', phase: 'complete' } },
+  })
+  mounted.mock.ctx.emit('session/event', session, {
+    type: 'team/task',
+    data: { version: 2, teamId: 'team-1', task: { id: 'task-1', revision: 2, subject: '审阅迁移', description: '检查全部迁移步骤', status: 'completed' } },
+  })
+  mounted.mock.ctx.emit('session/event', session, { type: 'tool-workflow/run-start', data: { runId: 'run-1', name: 'audit' } })
+  mounted.mock.ctx.emit('session/event', session, { type: 'tool-workflow/run-end', data: { runId: 'run-1', stopReason: 'completed' } })
+  mounted.mock.ctx.emit('session/event', session, {
+    type: 'feedback/record',
+    data: { text: '以后用中文回复', category: 'style' },
+  })
+  const pending = service.store.proposalList('pending')
+  assert.equal(pending.length, 4)
+  const bySource = new Map(pending.map((proposal) => [proposal.source, proposal]))
+  assert.equal(bySource.get('goal').kind, 'goal:goal-1')
+  assert.ok(bySource.get('goal').text.includes('完成文档'))
+  assert.deepEqual(bySource.get('goal').tags, ['goal'])
+  assert.equal(bySource.get('goal').action, 'add')
+  assert.ok(bySource.get('team-task').text.includes('审阅迁移'))
+  assert.ok(bySource.get('team-task').text.includes('检查全部迁移步骤'))
+  assert.ok(bySource.get('workflow').text.includes('audit'))
+  assert.ok(bySource.get('workflow').text.includes('completed'))
+  assert.equal(bySource.get('feedback').track, 'user')
+  assert.equal(bySource.get('feedback').scope, 'user-global')
+  assert.deepEqual(bySource.get('feedback').tags, ['feedback', 'style'])
+  assert.equal(service.store.listEntries().length, 0, '提案源绝不直接写记忆')
+})
+
+test('提案 action/tags：replace/remove 带 targetId/version；批准后走同一写审批门', async (t) => {
+  const mounted = mount()
+  t.after(() => teardown(mounted))
+  const { mock } = mounted
+  const service = mock.services.get('memory')
+  const agent = makeAgent(makeSession({ id: 's-action', cwd: '/workspace/A', agentPreset: 'coding' }))
+  const created = await service.add(
+    { track: 'user', scope: 'user-global', text: '旧偏好：英文注释', tags: ['style'] },
+    { agent },
+  )
+  const replaceProposal = service.propose(
+    { action: 'replace', targetId: created.entry.id, text: '新偏好：中文注释', tags: ['style', 'pref'] },
+    { agent },
+  )
+  assert.equal(replaceProposal.action, 'replace')
+  assert.equal(replaceProposal.targetId, created.entry.id)
+  assert.equal(replaceProposal.targetVersion, created.entry.version)
+  assert.deepEqual(replaceProposal.tags, ['style', 'pref'])
+  assert.equal(replaceProposal.track, 'user')
+  assert.equal(replaceProposal.scope, 'user-global')
+
+  const approved = await handleMemoryCommand(mock.ctx, service, {
+    rawInput: `proposals approve ${replaceProposal.id}`,
+    agent,
+    signal: new AbortController().signal,
+  })
+  assert.equal(approved.kind, 'success')
+  const replaced = service.store.entryById(created.entry.id)
+  assert.equal(replaced.text, '新偏好：中文注释')
+  assert.equal(replaced.version, created.entry.version + 1)
+  assert.deepEqual(replaced.tags, ['style', 'pref'])
+
+  const removeProposal = service.propose(
+    { action: 'remove', targetId: replaced.id },
+    { agent },
+  )
+  assert.equal(removeProposal.action, 'remove')
+  assert.equal(removeProposal.text, '新偏好：中文注释', 'remove 未给 text 时使用目标条目文本')
+  const removed = await handleMemoryCommand(mock.ctx, service, {
+    rawInput: `proposals approve ${removeProposal.id}`,
+    agent,
+    signal: new AbortController().signal,
+  })
+  assert.equal(removed.kind, 'success')
+  assert.equal(service.store.entryById(replaced.id), undefined)
+
+  assert.throws(
+    () => service.propose({ action: 'replace', targetId: 'missing-target', text: 'x' }, { agent }),
+    (error) => error.code === 'INVALID_INPUT',
+  )
+  assert.throws(
+    () => service.propose({ action: 'replace', targetId: 'missing-target', text: 'x', tags: [''] }, { agent }),
+    (error) => error.code === 'INVALID_INPUT',
+  )
+})
+
+test('capturePendingProposal 校验：非法 action/target/version 提前失败；幂等碰撞与审计失败语义', () => {
+  const storeWith = (overrides = {}) => ({
+    proposalList: () => [],
+    proposalUpsert: () => ({ id: 'p1', kind: 'manual', track: 'user', scope: 'user-global', text: 'x', source: 'manual', status: 'pending' }),
+    auditAppend: () => {},
+    ...overrides,
+  })
+  const config = { enabled: true, maxChars: 100, maxPending: 8 }
+  const base = { track: 'user', scope: 'user-global', text: '候选' }
+  assert.throws(() => capturePendingProposal(storeWith(), config, { ...base, action: 'merge' }), /action must be add/)
+  assert.throws(() => capturePendingProposal(storeWith(), config, { ...base, targetId: 'x' }), /action=add must not carry targetId/)
+  assert.throws(() => capturePendingProposal(storeWith(), config, { ...base, action: 'replace' }), /requires a non-empty targetId/)
+  assert.throws(() => capturePendingProposal(storeWith(), config, { ...base, action: 'remove', targetId: 't', targetVersion: 0 }), /targetVersion must be a positive integer/)
+  assert.throws(() => capturePendingProposal(storeWith({ proposalUpsert: () => null }), config, base), /not created/)
+  let auditCalls = 0
+  const bestEffort = capturePendingProposal(storeWith({ auditAppend: () => { auditCalls += 1; throw new Error('audit down') } }), config, base)
+  assert.equal(bestEffort.id, 'p1')
+  assert.equal(auditCalls, 1, '审计失败不得吞掉提案创建，也不得跳过审计调用')
+})
+
+test('memory 工具 propose：proposalAction/targetId/targetVersion 映射到提案', async (t) => {
+  const mounted = mount()
+  t.after(() => teardown(mounted))
+  const { mock } = mounted
+  const service = mock.services.get('memory')
+  const agent = makeAgent(makeSession({ id: 's-tool-propose' }))
+  const entry = await service.add({ track: 'user', scope: 'user-global', text: '工具提案目标' }, { agent })
+  const tool = mock.tools.find((candidate) => candidate.name === 'memory')
+  const result = await tool.execute({
+    action: 'propose',
+    proposalAction: 'replace',
+    id: entry.entry.id,
+    expectedVersion: entry.entry.version,
+    text: '工具提案的新文本',
+    tags: ['tool'],
+  }, makeExec({ agent }))
+  assert.equal(result.ok, true)
+  assert.equal(result.proposal.action, 'replace')
+  assert.deepEqual(result.proposal.tags, ['tool'])
+  const pending = service.store.proposalList('pending', 10)
+  assert.equal(pending[0].targetId, entry.entry.id)
+  assert.equal(pending[0].targetVersion, entry.entry.version)
+  const remove = await tool.execute({
+    action: 'propose',
+    proposalAction: 'remove',
+    id: entry.entry.id,
+  }, makeExec({ agent }))
+  assert.equal(remove.ok, true)
+  assert.equal(remove.proposal.action, 'remove')
 })
 
 test('auto-capture：maxPending 满则弃新；proposals.enabled=false 整体关闭', (t) => {

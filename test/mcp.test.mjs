@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { openMemoryStore } from '../lib/store.mjs'
+import { openJsonMemoryStore } from '../lib/store-json.mjs'
 import { SubstringRetriever } from '../lib/retrieval.mjs'
 import {
   createMcpServer,
@@ -76,6 +77,88 @@ test('tools/list：暴露 memory_search 与 memory_stats 的 schema', (t) => {
   assert.equal(typeof search.inputSchema.properties.query.type, 'string')
   const stats = result.tools.find((tool) => tool.name === 'memory_stats')
   assert.equal(stats.inputSchema.type, 'object')
+})
+
+test('memory_propose：默认关闭；显式启用后只排队 pending proposal，不直接写记忆', (t) => {
+  const dir = seedDb()
+  const dbPath = path.join(dir, 'memory.db')
+  const readOnly = new ReadOnlyMemoryStore(dbPath)
+  t.after(() => {
+    readOnly.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const server = createMcpServer({
+    store: readOnly,
+    version: '0.0.0-test',
+    propose: { enabled: true, source: 'mcp', defaultWorkspaceKey: '/workspace/A', maxPending: 8, maxChars: 2000 },
+  })
+  const tools = resultOf(server.handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })).tools
+  assert.ok(tools.some((tool) => tool.name === 'memory_propose'))
+
+  resultOf(server.handle({
+    jsonrpc: '2.0', id: 2, method: 'initialize', params: { clientInfo: { name: 'claude-code' } },
+  }))
+  const result = resultOf(server.handle({
+    jsonrpc: '2.0', id: 3, method: 'tools/call',
+    params: { name: 'memory_propose', arguments: { text: '外部 agent 的待审批提案', agentKey: 'coding' } },
+  }))
+  assert.equal(result.isError, undefined)
+  const created = JSON.parse(result.content[0].text).proposal
+  assert.equal(created.kind, 'manual')
+  assert.equal(created.scope, 'workspace')
+  assert.equal(created.status, 'pending')
+
+  const writer = openMemoryStore(dbPath)
+  t.after(() => writer.close())
+  const pending = writer.proposalList('pending')
+  assert.equal(pending.length, 1)
+  assert.equal(pending[0].text, '外部 agent 的待审批提案')
+  assert.equal(pending[0].workspaceKey, '/workspace/A')
+  assert.equal(pending[0].agentKey, 'coding')
+  assert.equal(pending[0].source, 'mcp:claude-code')
+  assert.equal(writer.listEntries().length, 3, 'propose 不得直接写 entries')
+})
+
+test('JSON 后端：MCP memory_search 只读检索，memory_propose 写回 JSON 提案', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'dsh-memento-mcp-json-'))
+  const jsonPath = path.join(dir, 'memory.json')
+  const seeded = openJsonMemoryStore(jsonPath)
+  seeded.insertEntry({ track: 'user', scope: 'user-global', text: 'JSON MCP 条目', source: 'test' })
+  seeded.close()
+  const store = new ReadOnlyMemoryStore(jsonPath)
+  const server = createMcpServer({
+    store,
+    retriever: new SubstringRetriever(),
+    version: '0.0.0-test',
+    propose: { enabled: true, source: 'mcp', defaultWorkspaceKey: '/workspace/J', maxPending: 8, maxChars: 2000 },
+  })
+  assert.equal(store.available, true)
+  const search = resultOf(server.handle({
+    jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'memory_search', arguments: { query: 'JSON MCP' } },
+  }))
+  assert.equal(JSON.parse(search.content[0].text).total, 1)
+  const stats = resultOf(server.handle({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'memory_stats', arguments: {} } }))
+  assert.equal(JSON.parse(stats.content[0].text).total, 1)
+  const proposal = resultOf(server.handle({
+    jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'memory_propose', arguments: { text: 'JSON 提案' } },
+  }))
+  assert.equal(proposal.isError, undefined)
+  store.close()
+  const reopened = openJsonMemoryStore(jsonPath)
+  assert.equal(reopened.listEntries().length, 1)
+  assert.equal(reopened.proposalList('pending')[0].text, 'JSON 提案')
+  reopened.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('memory_propose：未启用时工具不出现；非法 track/scope 响亮报错', (t) => {
+  const { server } = setup(t)
+  const tools = resultOf(server.handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })).tools
+  assert.equal(tools.some((tool) => tool.name === 'memory_propose'), false)
+  const call = server.handle({
+    jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'memory_propose', arguments: { text: 'x' } },
+  })
+  assert.equal(call.result.isError, true)
 })
 
 test('tools/call memory_search：按 query 返回命中条目（大小写不敏感）', (t) => {

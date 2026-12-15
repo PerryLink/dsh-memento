@@ -10,6 +10,7 @@ import {
   apply,
   handleMemoryCommand,
   renderMemoryRecallResult,
+  renderMemoryResult,
   MemoryService,
   WriteDeniedError,
   ProposalNotFoundError,
@@ -46,6 +47,7 @@ function mount(opts = {}) {
     dbPath,
     budgets: opts.budgets ?? DEFAULT_BUDGETS,
     writePolicy: opts.writePolicy ?? 'auto',
+    writePolicies: opts.writePolicies ?? {},
     snapshotOrder: -50,
     maxEntriesPerQuery: opts.maxEntriesPerQuery ?? 20,
     commandListLimit: opts.commandListLimit ?? 50,
@@ -85,6 +87,70 @@ test('F10：/memory 命令注册；list/query/budgets/audit 直接读', async (t
   assert.ok(budgets.text.includes('agent/workspace'))
   const audit = await handleMemoryCommand(mock.ctx, service, { ...invocation, rawInput: 'audit' })
   assert.ok(audit.text.includes('add'))
+})
+
+test('F10：memory query 可按 tags 过滤（多个 tag 为 AND）', async (t) => {
+  const mounted = mount()
+  t.after(() => teardown(mounted))
+  const { mock } = mounted
+  const service = mock.services.get('memory')
+  const agent = makeAgent(makeSession())
+  await service.add({ track: 'user', scope: 'user-global', text: '带标签一', tags: ['preference', 'zh'] }, { agent })
+  await service.add({ track: 'user', scope: 'user-global', text: '带标签二', tags: ['preference'] }, { agent })
+  await service.add({ track: 'user', scope: 'user-global', text: '无标签' }, { agent })
+  assert.equal(service.query({ tags: ['preference'] }).total, 2)
+  assert.equal(service.query({ tags: ['preference', 'zh'] }).total, 1)
+  const tool = mock.tools.find((candidate) => candidate.name === 'memory')
+  const result = await tool.execute(
+    { action: 'query', tags: ['preference', 'zh'] },
+    makeExec({ agent }),
+  )
+  assert.equal(result.ok, true)
+  assert.equal(result.entries.length, 1)
+  assert.equal(result.entries[0].text, '带标签一')
+})
+
+test('F10：按 id + expectedVersion 读写（乐观并发）；query 可按 id 取；includeId 渲染版本', async (t) => {
+  const mounted = mount({ writePolicies: { 'source:memory-tool': 'auto' } })
+  t.after(() => teardown(mounted))
+  const { mock } = mounted
+  const service = mock.services.get('memory')
+  const agent = makeAgent(makeSession({ id: 's-id-version' }))
+  const added = await service.add({ track: 'user', scope: 'user-global', text: '版本一', tags: ['idtest'] }, { agent })
+  const id = added.entry.id
+  assert.equal(added.entry.version, 1)
+  assert.equal(service.query({ id }).total, 1)
+  assert.equal(service.store.entryById(id).text, '版本一')
+  assert.equal(service.store.entryById('missing-id'), undefined)
+
+  await assert.rejects(
+    service.replace({ track: 'user', scope: 'user-global', id, expectedVersion: 9, text: '冲突写入' }, { agent }),
+    (error) => error.code === 'VERSION_CONFLICT',
+  )
+  assert.equal(service.store.entryById(id).text, '版本一', '版本冲突不得落盘')
+  assert.equal(service.store.entryById(id).version, 1)
+
+  const replaced = await service.replace(
+    { track: 'user', scope: 'user-global', id, expectedVersion: 1, text: '版本二', tags: ['idtest'] },
+    { agent },
+  )
+  assert.equal(replaced.previous.version, 1)
+  assert.equal(replaced.entry.version, 2)
+  assert.equal(replaced.entry.text, '版本二')
+
+  const tool = mock.tools.find((candidate) => candidate.name === 'memory')
+  const queryResult = await tool.execute({ action: 'query', id, includeId: true }, makeExec({ agent }))
+  const rendered = renderMemoryResult({ action: 'query', includeId: true }, queryResult)[0].text
+  assert.ok(rendered.includes(`id=${id} v2`), 'includeId 渲染 id/version')
+  const replacedByTool = await tool.execute(
+    { action: 'replace', track: 'user', scope: 'user-global', id, expectedVersion: 2, text: '版本三', tags: ['idtest'] },
+    makeExec({ agent }),
+  )
+  assert.equal(replacedByTool.ok, true)
+  assert.equal(replacedByTool.entry.version, 3)
+  const removed = await service.remove({ track: 'user', scope: 'user-global', id, expectedVersion: 3 }, { agent })
+  assert.equal(removed.entry.text, '版本三')
+  assert.equal(service.query({ id }).total, 0)
 })
 
 test('F10：/memory audit 在会话日志侧缺口存在时明示缺口；宿主收录后自适应消失', async (t) => {
@@ -467,6 +533,57 @@ test('F9：面板路由只读——entries（含预算）与 audit（上限钳�
   assert.ok(auditData.rows.length <= 20, 'limit 钳制到 20')
 })
 
+test('F9：面板路由只允许 owner peer；无 peer 的旧宿主/测试保持兼容', async (t) => {
+  const routes = []
+  const mounted = mount({ webServer: { register(route) { routes.push(route); return () => {} } } })
+  t.after(() => teardown(mounted))
+  const peer = { principal: { kind: 'guest' } }
+  for (const route of routes) {
+    let status = 0
+    let captured = ''
+    await route.handler(
+      { url: route.path, method: 'GET' },
+      { writeHead(code) { status = code }, end(body) { captured = body } },
+      peer,
+    )
+    assert.equal(status, 403, `${route.path} 非 owner 必须 403`)
+    assert.equal(JSON.parse(captured).error, 'forbidden')
+  }
+  const entriesRoute = routes.find((route) => route.path === '/api/memento/entries')
+  let ownerStatus = 0
+  await entriesRoute.handler(
+    { url: '/api/memento/entries', method: 'GET' },
+    { writeHead(code) { ownerStatus = code }, end() {} },
+    { principal: { kind: 'owner' } },
+  )
+  assert.equal(ownerStatus, 200, 'owner peer 放行')
+})
+
+test('F9：面板 entries 只读浏览不污染 recall_count；工具 query 仍会累计召回', async (t) => {
+  const routes = []
+  const mounted = mount({ webServer: { register(route) { routes.push(route); return () => {} } } })
+  t.after(() => teardown(mounted))
+  const service = mounted.mock.services.get('memory')
+  await service.add(
+    { track: 'user', scope: 'user-global', text: '只读浏览不应增加召回次数' },
+    { agent: makeAgent(makeSession()) },
+  )
+  const entriesRoute = routes.find((route) => route.path === '/api/memento/entries')
+  await entriesRoute.handler(
+    { url: '/api/memento/entries?text=只读浏览', method: 'GET' },
+    { writeHead() {}, end() {} },
+  )
+  assert.equal(service.store.listEntries()[0].recallCount, 0, '面板浏览不得 bump')
+
+  const tool = mounted.mock.tools.find((candidate) => candidate.name === 'memory')
+  const result = await tool.execute(
+    { action: 'query', track: 'user', scope: 'user-global', text: '只读浏览' },
+    makeExec({ agent: makeAgent(makeSession()) }),
+  )
+  assert.equal(result.ok, true)
+  assert.equal(service.store.listEntries()[0].recallCount, 1, '模型 query 仍累计召回')
+})
+
 test('F9：面板 entries 路由解析 limit——显式大页返回全部，缺省/非法值回退默认并报 truncated', async (t) => {
   const routes = []
   const mounted = mount({ webServer: { register(route) { routes.push(route); return () => {} } } })
@@ -585,6 +702,42 @@ test('F11：recall 下推——filterSessions 收到 cwd + created-at 窗口过�
   assert.equal(calls[0].filters[1].kind, 'created-at', '时间窗下界')
   assert.ok(calls[0].filters[1].from <= Date.now())
   assert.equal(calls[0].hasSignal, true, 'signal 透传')
+})
+
+test('F11：historyScope=global 时不下推 cwd；historyAgents=current 过滤其它 preset；readEvent 取有界片段', async (t) => {
+  const calls = []
+  const readEventCalls = []
+  const fakeSessionQuery = {
+    async filterSessions(filters) {
+      calls.push(filters)
+      return [
+        { header: { id: 's-coding', agentPreset: 'coding' } },
+        { header: { id: 's-chat', agentPreset: 'chat' } },
+      ]
+    },
+    async filterEvents(sessionId) { return sessionId === 's-coding' || sessionId === 's-chat' ? [{ seq: 1 }] : [] },
+    async readEvent(request) {
+      readEventCalls.push(request)
+      return { target: { seq: request.seq, type: 'user/message', data: { content: [{ type: 'text', text: '全局历史片段' }] } } }
+    },
+    async readSession() { throw new Error('readEvent 可用时不应整段读取') },
+  }
+  const mounted = mount({
+    sessionQuery: fakeSessionQuery,
+    recall: { historyLimitDefault: 8, snippetCap: 5, snippetChars: 300, windowDays: 30, historyScope: 'global', historyAgents: 'current' },
+  })
+  t.after(() => teardown(mounted))
+  const tool = mounted.mock.tools.find((t) => t.name === 'memory_recall')
+  const result = await tool.execute(
+    { query: '全局历史片段' },
+    makeExec({ agent: makeAgent(makeSession({ id: 's-now', cwd: '/workspace/A', agentPreset: 'coding' })) }),
+  )
+  assert.equal(result.history.available, true)
+  assert.equal(result.history.sessions.length, 1)
+  assert.equal(result.history.sessions[0].sessionId, 's-coding', 'current agent 过滤掉 chat')
+  assert.equal(calls[0].some((filter) => filter.kind === 'cwd'), false, 'global 模式不加 cwd 过滤')
+  assert.equal(readEventCalls.length, 1, '片段按 seq 做有界读取')
+  assert.deepEqual(result.history.sessions[0].snippets, ['全局历史片段'])
 })
 
 test('S3：enabled:false 时 V2 观察面一并消失', (t) => {

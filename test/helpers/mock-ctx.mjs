@@ -20,6 +20,7 @@ export function createMockCtx(opts = {}) {
   const services = new Map()
   const tools = []
   const sections = []
+  const contexts = []
   const listeners = new Map()
   const cleanups = []
   /** @type {Array<() => boolean>} */
@@ -141,6 +142,13 @@ export function createMockCtx(opts = {}) {
           if (index >= 0) sections.splice(index, 1)
         }
       },
+      context(context) {
+        contexts.push(context)
+        return () => {
+          const index = contexts.indexOf(context)
+          if (index >= 0) contexts.splice(index, 1)
+        }
+      },
     },
     approval,
     logger: { warn() {}, error() {}, info() {}, debug() {} },
@@ -164,6 +172,7 @@ export function createMockCtx(opts = {}) {
     services,
     tools,
     sections,
+    contexts,
     listeners,
     cleanups,
     waterfall: (name, ...args) => ctx.waterfall(name, ...args),

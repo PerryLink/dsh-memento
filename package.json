@@ -1,7 +1,7 @@
 {
   "name": "dsh-memento",
   "description": "Bounded, layered, approval-gated, auditable cross-session memory for DeepSeek Harness — a capability seam (ctx.memory service + local SQLite provider + memory tool + frozen snapshot injection), not another memory warehouse",
-  "version": "0.5.43",
+  "version": "0.6.0",
   "contributors": [
     {
       "name": "Niuniu-Sir",
@@ -27,6 +27,7 @@
       "types": "./client/client.d.ts",
       "default": "./client/client.js"
     },
+    "./embedding-openai": "./lib/embedding-openai.mjs",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json"
@@ -49,6 +50,8 @@
     "THIRD_PARTY_NOTICES.md",
     "docs/protocol-v1.md",
     "docs/protocol-v1.zh.md",
+    "docs/DETAIL.md",
+    "docs/DETAIL.zh.md",
     "docs/adapters-guide.md",
     "docs/adapters-guide.zh.md",
     "docs/upstream-proposal.md",
@@ -73,11 +76,9 @@
       "patch": "./cordis.patch.yml"
     },
     "client": {
-      "platform": "web",
-      "immediately": true
+      "platform": "web"
     },
     "capabilities": [
-      "network:egress",
       "tools:register"
     ],
     "labels": []
@@ -122,7 +123,8 @@
         "0.2.2-rc.5",
         "0.2.3-alpha.4",
         "0.3.0-alpha.1",
-        "0.3.0-rc.1"
+        "0.3.0-rc.1",
+        "0.3.0-rc.2"
       ]
     },
     "capability": {
@@ -149,30 +151,30 @@
     "@deepseek-ai/cordis": "4.2.0",
     "@deepseek-ai/cordis-plugin-include": "1.2.0",
     "@deepseek-ai/cordis-plugin-loader": "1.2.0",
-    "@deepseek-ai/dsh-attachment": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-brand": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-error": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-scope": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-session": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-session-data": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-session-data-persisted": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-session-projection": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-session-store": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-settings": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-tool-registry-native": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-user-approval": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-working-directory": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-attachment": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-brand": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-error": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-scope": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-session": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-session-data": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-session-data-persisted": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-session-projection": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-session-store": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-settings": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-tool-registry-native": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-user-approval": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-working-directory": "0.3.0-rc.2",
     "@deepseek-ai/schemastery": "3.20.0",
     "@types/node": "^26.2.0",
     "oxlint": "^0.18.1",
     "typescript": "^7.0.2",
-    "@deepseek-ai/dsh-agent": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-app-boot": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-fs": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-session-persistence": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-session-projection-cache": "0.3.0-rc.1"
+    "@deepseek-ai/dsh-agent": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-app-boot": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-fs": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-session-persistence": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-session-projection-cache": "0.3.0-rc.2"
   },
   "scripts": {
     "check": "pnpm run lint && pnpm run check:version && pnpm run typecheck && pnpm test && pnpm run check:readmes && pnpm run verify:self-contained && pnpm run check:lockfile && npm run typecheck:ci && npm run check:client && npm run check:coverage && npm run verify:artifacts",

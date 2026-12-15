@@ -14,7 +14,7 @@ import { InvalidInputError } from '../lib/errors.mjs'
 test('一致性套件：黄金参考 Provider 全绿（协议自证）', async () => {
   const report = await runConformance(makeProvider)
   assert.equal(report.protocol, PROTOCOL_URI)
-  assert.equal(report.total, 22)
+  assert.equal(report.total, 23)
   assert.equal(report.failed, 0, `conformance failures: ${JSON.stringify(report.results.filter((result) => result.status === 'fail'))}`)
 })
 

@@ -60,9 +60,20 @@ function makeClientPlugin() {
 function makeClientCtx(services) {
   /** @type {Array<{name: string, options: object, side: () => object}>} */
   const contributions = []
+  /** @type {Map<string, Set<(...args: any[]) => unknown>>} */
+  const listeners = new Map()
   const ctx = {
     get(/** @type {string} */ name) { return services[name] },
     effect(/** @type {() => unknown} */ callback) { return callback() },
+    on(/** @type {string} */ name, /** @type {(...args: any[]) => unknown} */ fn) {
+      const set = listeners.get(name) ?? new Set()
+      set.add(fn)
+      listeners.set(name, set)
+      return () => { set.delete(fn) }
+    },
+    emit(name, ...args) {
+      for (const fn of listeners.get(name) ?? []) fn(...args)
+    },
     slots: {
       inject(/** @type {string} */ name, /** @type {() => object} */ callback) {
         contributions.push({ name, options: /** @type {any} */ (callback()), side: () => /** @type {any} */ (callback()) })
@@ -71,8 +82,11 @@ function makeClientCtx(services) {
       register(/** @type {object} */ options) { return options },
     },
   }
-  return { ctx, contributions }
+  return { ctx, contributions, services }
 }
+
+/** 找到 settings.section 的注册贡献（overlay 槽位会同时注册）。 */
+const settingsContribution = (contributions) => contributions.find((contribution) => contribution.name === 'settings.section')
 
 /** 0.1.7-alpha 线的 ConfigForm 替身（本插件用到的那一面）。 */
 function makeFakeConfigForm() {
@@ -140,9 +154,9 @@ test('0.1.7 线：configForms.get(entryId) 是句柄来源，卡片读到实时�
   assert.equal(fake.calls.get, 1)
   assert.deepEqual(hostValue(fake.calls.bound), ['memento'], 'namespace = profile entry id')
   assert.equal(fake.calls.subscribed, 1, '卡片必须订阅句柄（快照替换时重渲染）')
-  assert.equal(contributions.length, 1)
-  assert.equal(contributions[0].name, 'settings.section')
-  const face = /** @type {any} */ (contributions[0].options).inject()
+  assert.equal(contributions.filter((contribution) => contribution.name === 'settings.section').length, 1)
+  assert.ok(contributions.some((contribution) => contribution.name === 'shell.overlay'), 'overlay 槽位同时注册')
+  const face = /** @type {any} */ (settingsContribution(contributions).options).inject()
   const snapshot = face.hooks.mementoCard.getSnapshot()
   assert.equal(snapshot.available, true)
   assert.equal(snapshot.writable, true)
@@ -158,7 +172,7 @@ test('0.1.7 线：暂存—保存按顶层聚合并经 CF.set(field, value) 写�
   const fake = makeFakeConfigForm()
   const { ctx, contributions } = makeClientCtx({ configForms: fake.configForms })
   ctx.effect(() => client.apply(ctx))
-  const face = /** @type {any} */ (contributions[0].options).inject()
+  const face = /** @type {any} */ (settingsContribution(contributions).options).inject()
   face.edit('panel.enabled', 'true')
   assert.equal(face.hooks.mementoCard.getSnapshot().dirty, true, '草稿不落盘，只标脏')
   assert.deepEqual(fake.calls.set, [], '未点保存前不得写入')
@@ -179,7 +193,7 @@ test('旧线：settingsScope.bind({namespace: dsh-memento}) 仍是可用来源',
   ctx.effect(() => client.apply(ctx))
   assert.deepEqual(hostValue(fake.calls.bound), [{ namespace: 'dsh-memento' }])
   assert.equal(fake.calls.subscribed, 1)
-  const face = /** @type {any} */ (contributions[0].options).inject()
+  const face = /** @type {any} */ (settingsContribution(contributions).options).inject()
   const snapshot = face.hooks.mementoCard.getSnapshot()
   assert.equal(snapshot.available, true)
   assert.equal(snapshot.language, 'en')
@@ -199,9 +213,38 @@ test('两条线都不在场：卡片降级为只读，不抛错', () => {
   const client = makeClientPlugin()
   const { ctx, contributions } = makeClientCtx({})
   ctx.effect(() => client.apply(ctx))
-  const face = /** @type {any} */ (contributions[0].options).inject()
+  const face = /** @type {any} */ (settingsContribution(contributions).options).inject()
   const snapshot = face.hooks.mementoCard.getSnapshot()
   assert.equal(snapshot.available, false)
   assert.equal(snapshot.writable, false, '缺席即只读（与旧线 namespace 未注册时的形态一致）')
   assert.doesNotThrow(() => face.save())
+})
+
+test('设置服务晚到：configForms 出现后卡片从只读变可编辑；服务切换/移除可回退', () => {
+  const client = makeClientPlugin()
+  /** @type {Record<string, unknown>} */
+  const services = {}
+  const { ctx, contributions, services: mutable } = makeClientCtx(services)
+  ctx.effect(() => client.apply(ctx))
+  const face = /** @type {any} */ (settingsContribution(contributions).options).inject()
+  assert.equal(face.hooks.mementoCard.getSnapshot().available, false, 'apply 时服务晚到 ⇒ 先显示只读')
+
+  const legacy = makeFakeSettingsScope()
+  mutable.settingsScope = legacy.settingsScope
+  ctx.emit('internal/service', 'settingsScope', legacy.settingsScope)
+  assert.equal(face.hooks.mementoCard.getSnapshot().available, true, '旧线服务出现后可编辑')
+  assert.equal(face.hooks.mementoCard.getSnapshot().language, 'en')
+
+  const forms = makeFakeConfigForm()
+  mutable.configForms = forms.configForms
+  ctx.emit('internal/service', 'configForms', forms.configForms)
+  assert.equal(face.hooks.mementoCard.getSnapshot().language, 'zh', '新线服务出现后优先 configForms')
+
+  delete mutable.configForms
+  ctx.emit('internal/service', 'configForms', undefined)
+  assert.equal(face.hooks.mementoCard.getSnapshot().language, 'en', '新线移除后回退旧线')
+
+  delete mutable.settingsScope
+  ctx.emit('internal/service', 'settingsScope', undefined)
+  assert.equal(face.hooks.mementoCard.getSnapshot().available, false, '两条线都消失后回退只读')
 })

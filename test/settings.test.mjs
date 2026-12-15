@@ -186,7 +186,8 @@ test('可编辑面：Config 的 volatile 字段恰好是旧面板的用户面，
   assert.deepEqual(editable.sort(), [
     'auditRetentionDays', 'budgets', 'commandAuditLimit', 'commandListLimit', 'dbPath',
     'language', 'maxEntriesPerQuery', 'panel', 'panelAuditLimit', 'panelEntriesLimit',
-    'proposals', 'recall', 'retrieval', 'snapshotOrder', 'unattendedWrites', 'writePolicies', 'writePolicy',
+    'proposals', 'recall', 'retrieval', 'sharedUserGlobals', 'snapshotContextOrder',
+    'snapshotDelivery', 'snapshotDeltaMaxChars', 'snapshotOrder', 'snapshotRefresh', 'storageBackend', 'unattendedWrites', 'writePolicies', 'writePolicy',
   ])
   // enabled 是组合面开关：旧线同样不在设置面板里（false 时插件整体卸载）。
   assert.equal(fields.enabled.meta?.volatile, undefined)
@@ -266,7 +267,7 @@ test('0.1.7 线：loader/volatile-update 让热字段即时生效，启动期字
     const audit = service.store.auditList(10)
     const row = audit.find((entry) => entry.action === 'settings-startup-fields')
     assert.ok(row, '启动期字段变更必须响亮留痕')
-    assert.match(row.text, /applied: .*dbPath\/auditRetentionDays/)
+    assert.match(row.text, /applied: .*dbPath\/storageBackend\/auditRetentionDays/)
   } finally {
     mock.dispose()
     rmSync(dir, { recursive: true, force: true })
@@ -400,7 +401,7 @@ test('旧线：settings 后到——热字段即时生效，启动期字段留�
     const audit = mock.ctx.get('memory').store.auditList(10)
     const row = audit.find((entry) => entry.action === 'settings-startup-fields')
     assert.ok(row)
-    assert.match(row.text, /applied: .*dbPath\/auditRetentionDays/)
+    assert.match(row.text, /applied: .*dbPath\/storageBackend\/auditRetentionDays/)
   } finally {
     mock.dispose()
     rmSync(dir, { recursive: true, force: true })

@@ -279,6 +279,35 @@ export const CONFORMANCE_CASES = /** @type {ConformanceCase[]} */ ([
       }
     },
   },
+  {
+    id: 'B8',
+    section: 'write-semantics',
+    name: '按 id + expectedVersion 改写/删除；版本冲突以 VERSION_CONFLICT 失败且不落盘',
+    async run(provider) {
+      const { entry: created } = await provider.add(
+        { track: 'user', scope: 'user-global', text: '按 id 定位的条目' },
+        makeWrite(),
+      )
+      assert.equal(provider.query({ id: created.id }).total, 1)
+      await assert.rejects(
+        provider.replace({ track: 'user', scope: 'user-global', id: created.id, expectedVersion: created.version + 1, text: '冲突写入' }, makeWrite()),
+        (error) => { assertCode(error, 'VERSION_CONFLICT'); return true },
+      )
+      assert.equal(provider.listEntries().find((entry) => entry.id === created.id)?.text, '按 id 定位的条目')
+      const { entry: replaced } = await provider.replace(
+        { track: 'user', scope: 'user-global', id: created.id, expectedVersion: created.version, text: '按 id 改写成功' },
+        makeWrite(),
+      )
+      assert.equal(replaced.id, created.id)
+      assert.equal(replaced.version, created.version + 1)
+      const removed = await provider.remove(
+        { track: 'user', scope: 'user-global', id: created.id, expectedVersion: replaced.version },
+        makeWrite(),
+      )
+      assert.equal(removed.entry.id, created.id)
+      assert.equal(provider.listEntries().length, 0)
+    },
+  },
 
   // ── C 预算模型 ──────────────────────────────────────────────────────────────
   {

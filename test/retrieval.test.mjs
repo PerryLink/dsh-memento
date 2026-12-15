@@ -14,7 +14,7 @@ import {
   RetrievalProviderRegistry,
   detectVectorBackend,
 } from '../lib/retrieval.mjs'
-import { FakeEmbeddingProvider } from '../lib/embedding.mjs'
+import { EmbeddingProviderRegistry, FakeEmbeddingProvider } from '../lib/embedding.mjs'
 import { InvalidInputError, RetrievalNotFoundError } from '../lib/errors.mjs'
 import { apply, DEFAULT_BUDGETS } from '../index.mjs'
 import { createMockCtx, makeSession, makeAgent, makeExec } from './helpers/mock-ctx.mjs'
@@ -58,7 +58,7 @@ test('SubstringRetriever：多词查询=全部词项(顺序无关)+词频打分�
   assert.deepEqual(retriever.retrieve('light', entries).map((e) => e.id), ['c'], '单词=子串')
 })
 
-test('VectorRetriever：按余弦相似度召回（伪嵌入 token 重叠）', () => {
+test('VectorRetriever：按余弦相似度召回（伪嵌入 token 重叠）', async () => {
   const embedding = new FakeEmbeddingProvider()
   const retriever = new VectorRetriever({ embedding })
   assert.equal(retriever.id, 'vector')
@@ -67,16 +67,58 @@ test('VectorRetriever：按余弦相似度召回（伪嵌入 token 重叠）', (
     entry('q', 'quantum gravity is hard'),
     entry('l', 'favorite drink is lapsang souchong'),
   ]
-  const ranked = retriever.retrieve('tea lapsang', entries)
+  const ranked = await retriever.retrieve('tea lapsang', entries)
   assert.deepEqual(ranked.map((e) => e.id), ['l'])
-  assert.deepEqual(retriever.retrieve('zebra', entries), [], 'zero-similarity entries are not hits')
+  assert.deepEqual(await retriever.retrieve('zebra', entries), [], 'zero-similarity entries are not hits')
 })
 
-test('VectorRetriever：空候选直接返回空；缺 embedding 响亮失败', () => {
+test('VectorRetriever：空候选直接返回空；缺 embedding 响亮失败', async () => {
   const embedding = new FakeEmbeddingProvider()
-  assert.deepEqual(new VectorRetriever({ embedding }).retrieve('x', []), [])
+  assert.deepEqual(await new VectorRetriever({ embedding }).retrieve('x', []), [])
   assert.throws(() => new VectorRetriever({}), (error) => error instanceof InvalidInputError)
   assert.throws(() => new VectorRetriever({ embedding: null }), (error) => error instanceof InvalidInputError)
+})
+
+test('VectorRetriever：异步 embedding provider + 条目向量缓存（query 每次嵌入，条目按 id/version/text 复用）', async () => {
+  const batches = []
+  const base = new FakeEmbeddingProvider()
+  const embedding = {
+    id: 'async-test',
+    name: 'Async test',
+    description: 'async wrapper around fake embedding',
+    dimensions: base.dimensions,
+    async embed(texts) {
+      batches.push(texts.slice())
+      return base.embed(texts)
+    },
+  }
+  const retriever = new VectorRetriever({ embedding })
+  const entries = [{ id: 'a', text: 'favorite drink is lapsang souchong', version: 1 }]
+  await retriever.retrieve('lapsang', entries)
+  await retriever.retrieve('lapsang', entries)
+  assert.deepEqual(batches[0], ['lapsang', 'favorite drink is lapsang souchong'])
+  assert.deepEqual(batches[1], ['lapsang'], '条目向量命中缓存，只嵌入 query')
+  await retriever.retrieve('lapsang', [{ id: 'a', text: 'favorite drink is lapsang souchong', version: 2 }])
+  assert.equal(batches[2].length, 2, 'version 变化使缓存失效')
+  await retriever.retrieve('lapsang', [{ id: 'a', text: 'changed text', version: 2 }])
+  assert.equal(batches[3].length, 2, 'text 变化使缓存失效')
+})
+
+test('EmbeddingProviderRegistry：subscribe 观察注册/注销（观察者异常隔离）', () => {
+  const registry = new EmbeddingProviderRegistry()
+  const events = []
+  const unsubscribe = registry.subscribe((event) => {
+    events.push(`${event.type}:${event.provider.id}`)
+    throw new Error('observer must not break registration')
+  })
+  const provider = new FakeEmbeddingProvider({ id: 'observed' })
+  const dispose = registry.register(provider)
+  dispose()
+  unsubscribe()
+  registry.register(new FakeEmbeddingProvider({ id: 'after-unsubscribe' }))
+  assert.deepEqual(events, ['register:observed', 'unregister:observed'])
+  assert.equal(registry.get('observed'), undefined)
+  assert.ok(registry.get('after-unsubscribe'))
 })
 
 test('detectVectorBackend：无 embedding 不可用（降级），有 embedding 可用', () => {
@@ -164,6 +206,41 @@ test('memory_recall：vector=true 语义召回（无精确子串仍命中 token 
   assert.equal(result.ok, true)
   assert.equal(result.memory.total, 1, '语义召回只计 token 重叠条目')
   assert.equal(result.memory.entries[0].text, 'favorite drink is lapsang souchong')
+})
+
+test('retrieval.embeddingId：晚到的异步 embedding provider 注册即接管，注销即降级', async (t) => {
+  const mounted = mount({ retrieval: { vector: true, embeddingId: 'late-async' } })
+  t.after(() => teardown(mounted))
+  const { mock } = mounted
+  const service = mock.services.get('memory')
+  const embeddings = mock.services.get('memoryEmbedding')
+  const retrievers = mock.services.get('memoryRetrieval')
+  const session = makeSession()
+  const write = { agent: makeAgent(session) }
+  await service.add({ track: 'user', scope: 'user-global', text: 'favorite drink is lapsang souchong' }, write)
+  await service.add({ track: 'user', scope: 'user-global', text: 'quantum gravity is hard' }, write)
+  const tool = mock.tools.find((candidate) => candidate.name === 'memory_recall')
+  const matching = await tool.execute({ query: 'tea lapsang' }, makeExec({ agent: makeAgent(session) }))
+  assert.equal(matching.memory.total, 0, 'provider 未注册时降级 substring')
+  assert.ok(service.store.auditList(20).some((row) => row.action === 'retrieval-unavailable'))
+  assert.equal(retrievers.get('vector'), undefined)
+
+  const base = new FakeEmbeddingProvider()
+  const dispose = embeddings.register({
+    id: 'late-async',
+    name: 'Late async',
+    description: 'async provider registered after memento started',
+    dimensions: base.dimensions,
+    async embed(texts) { return base.embed(texts) },
+  })
+  assert.ok(retrievers.get('vector'), 'provider 注册事件驱动 vector 检索器重建')
+  const tookOver = await tool.execute({ query: 'tea lapsang' }, makeExec({ agent: makeAgent(session) }))
+  assert.equal(tookOver.memory.total, 1, '异步 provider 接管后语义召回生效')
+
+  dispose()
+  assert.equal(retrievers.get('vector'), undefined, 'provider 注销后 vector 检索器同步移除')
+  const degraded = await tool.execute({ query: 'tea lapsang' }, makeExec({ agent: makeAgent(session) }))
+  assert.equal(degraded.memory.total, 0, '注销后优雅降级回 substring')
 })
 
 test('memory_recall：默认主路径单词=子串、多词=全部词项（顺序无关）', async (t) => {

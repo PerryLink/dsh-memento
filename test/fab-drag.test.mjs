@@ -134,13 +134,26 @@ async function mountPanel({ storageSeed } = {}) {
   runInContext(readFileSync(new URL('../client/client.js', import.meta.url), 'utf8'), sandbox, { filename: 'client/client.js' })
   const entry = dom.window.registered
   assert.ok(entry, 'bundle must register through window.__ModuleLoader__.load')
-  const client = entry.factory(() => ({ createElement: () => null }))
+  const client = entry.factory(() => ({ createElement: (type, props) => ({ type, props }) }))
+  const registrations = []
   const ctx = {
     get() { return undefined },
     effect(callback) { return callback() },
-    slots: { inject() { return () => {} }, register(options) { return options } },
+    slots: {
+      inject(/** @type {string} */ name, /** @type {() => object} */ callback) {
+        registrations.push({ name, registration: callback() })
+        return () => {}
+      },
+      register(/** @type {object} */ options, /** @type {unknown} */ component) { return { ...options, component } },
+    },
   }
   client.apply(ctx)
+  const overlay = registrations.find((registration) => registration.name === 'shell.overlay')
+  assert.ok(overlay, 'shell.overlay 槽位必须注册')
+  const element = /** @type {any} */ (overlay.registration).component()
+  const container = dom.document.createElement('div')
+  element.props.ref(container)
+  await new Promise(resolve => setImmediate(resolve))
   await new Promise(resolve => setImmediate(resolve))
   const button = dom.document.getElementById('mem-open')
   assert.ok(button, 'panel must render the floating entry')
