@@ -6,7 +6,7 @@
 
 # dsh-memento
 
-Current version `0.6.0`.
+Current version `0.6.1`.
 
 **Remember across sessions — with every write behind an approval gate and an audit trail.**
 
@@ -414,7 +414,7 @@ Neither. The budget is checked twice in the service (before and after approval);
 
 ## Interoperability with other DSH plugins
 
-Verified against **DSH `0.2.0-rc.2`** (the runtime this README ships for) and the high-star plugin set surveyed on 2026-10-05.
+Verified against **DSH `0.3.0-rc.3`** (the runtime this README ships for) and the high-star plugin set surveyed on 2026-10-05.
 
 This plugin **does not interfere** with other plugins, including the widely installed high-star ones:
 

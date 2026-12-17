@@ -6,7 +6,7 @@
 
 # dsh-memento
 
-Versión actual `0.6.0`.
+Versión actual `0.6.1`.
 
 **Recuerda entre sesiones, con cada escritura detrás de una puerta de aprobación y de un rastro de auditoría.**
 
@@ -410,7 +410,7 @@ Ninguna de las dos cosas. El presupuesto se comprueba dos veces en el servicio (
 
 ## Interoperabilidad con otros plugins DSH
 
-Verificado contra **DSH `0.2.0-rc.2`** (el runtime para el que se publica este README) y el conjunto de plugins con más estrellas sondeado el 2026-10-05.
+Verificado contra **DSH `0.3.0-rc.3`** (el runtime para el que se publica este README) y el conjunto de plugins con más estrellas sondeado el 2026-10-05.
 
 Este plugin **no interfiere** con otros plugins, incluidos los de más estrellas:
 

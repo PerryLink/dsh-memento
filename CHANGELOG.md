@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-17
+
+### Changed
+
+- Rebaseline to DeepSeek Harness 0.3.0-rc.3 (Cordis 4.2.1): refresh devDependencies, compatibility list, compat matrix, docs and both lockfiles.
+- Declare `system-prompt:write`, `sessions:write` and `network:egress` capabilities plus the `prompt-modification` label; document the injected credential-resolver boundary. No runtime behavior changes.
+
 ## [0.6.0] - 2026-12-15
 
 ### Added
