@@ -37,4 +37,4 @@
 
 ## 兼容性
 
-已在 DeepSeek Harness 0.3.0-rc.2 上核验。核心插件不需要网络或凭据；真实 embedding provider 是可选 companion。
+已在 DeepSeek Harness 0.3.0-rc.3 上核验。核心插件不需要网络或凭据；真实 embedding provider 是可选 companion。

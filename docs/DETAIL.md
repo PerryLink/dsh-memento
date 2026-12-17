@@ -37,4 +37,4 @@ The default path is case-insensitive substring matching, with multi-term AND mat
 
 ## Compatibility
 
-Verified against DeepSeek Harness 0.3.0-rc.2. The core plugin has no network or credential requirements; a real embedding provider is an optional companion.
+Verified against DeepSeek Harness 0.3.0-rc.3. The core plugin has no network or credential requirements; a real embedding provider is an optional companion.

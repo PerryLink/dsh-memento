@@ -11,7 +11,7 @@ name: Compat
 #   3. uninstall: the profile install must be fully reversible.
 # The profile job runs a matrix over the supported host lines we release-test:
 # the 0.2.x minimum line (0.2.2-rc.5, still inside engines.dsh) and the current
-# 0.3.0 release candidate (0.3.0-rc.2).
+# 0.3.0 release candidate (0.3.0-rc.3).
 # Platform guard: every assertion here is platform-neutral. Platform-specific
 # behavior (Windows/macOS-only rows) is never asserted on this Linux runner.
 on:
@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dsh: ['0.2.2-rc.5', '0.3.0-rc.2']
+        dsh: ['0.2.2-rc.5', '0.3.0-rc.3']
     steps:
       - uses: actions/checkout@v7
 

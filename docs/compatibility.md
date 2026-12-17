@@ -26,7 +26,7 @@ This file keeps no separate version matrix of its own.
 - `pnpm install`
 - `pnpm run check` — aggregate gate, declared in `package.json`.
 - `pnpm test` — `node --test "test/*.test.mjs"`
-- Host line verified in this pass: DeepSeek Harness `0.3.0-rc.2` (2026-12-15), including the real-Loader composition suite, typecheck, client check, conformance, coverage and artifact gates.
+- Host line verified in this pass: DeepSeek Harness `0.3.0-rc.3` (2026-12-17), including the real-Loader composition suite, typecheck, client check, conformance, coverage and artifact gates.
 
 ## Known limitations
 

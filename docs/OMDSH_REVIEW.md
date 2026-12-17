@@ -27,6 +27,24 @@ review and current-baseline evidence runs.
   the public `ctx.tools` service.
 - No install scripts are declared (`installScriptsMustRemainDisabled: true`).
 
+## Capability declarations (`dsh.capabilities`)
+
+- `tools:register` — registers the `memory` and `memory_recall` tools.
+- `system-prompt:write` — injects the frozen memory snapshot through
+  `ctx.systemPrompt.section` / `ctx.systemPrompt.context`.
+- `sessions:write` — appends `memory/*` audit events through `session.append`
+  when the host recognises those event types.
+- `network:egress` — the browser half calls the same-origin host API
+  (`/api/memento/*`), and the separately exported OpenAI-compatible embedding
+  provider can perform outbound HTTP when a companion registers it. The core
+  SQLite store itself performs no network I/O, and the embedding provider is
+  optional.
+- Label `prompt-modification` accompanies `system-prompt:write`.
+- `credentials:read` is intentionally not declared: the plugin never accesses
+  `ctx.credentials`; the optional embedding provider accepts an injected
+  `resolveApiKey` callback, so credential resolution stays in the
+  caller/companion.
+
 ## Lifecycle (declared)
 
 - Activation: at profile composition/start (`restart-profile`).

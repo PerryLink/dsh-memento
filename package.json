@@ -79,9 +79,14 @@
       "platform": "web"
     },
     "capabilities": [
-      "tools:register"
+      "tools:register",
+      "system-prompt:write",
+      "sessions:write",
+      "network:egress"
     ],
-    "labels": []
+    "labels": [
+      "prompt-modification"
+    ]
   },
   "dshWorkshop": {
     "schema": "omdsh-workshop-package/v1",
@@ -124,7 +129,8 @@
         "0.2.3-alpha.4",
         "0.3.0-alpha.1",
         "0.3.0-rc.1",
-        "0.3.0-rc.2"
+        "0.3.0-rc.2",
+        "0.3.0-rc.3"
       ]
     },
     "capability": {
@@ -148,33 +154,33 @@
     "@deepseek-ai/schemastery": "^3.18.3 || ~3.20.0-alpha.3"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.2.0",
+    "@deepseek-ai/cordis": "4.2.1",
     "@deepseek-ai/cordis-plugin-include": "1.2.0",
     "@deepseek-ai/cordis-plugin-loader": "1.2.0",
-    "@deepseek-ai/dsh-attachment": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-brand": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-error": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-scope": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-session": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-session-data": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-session-data-persisted": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-session-projection": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-session-store": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-settings": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-tool-registry-native": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-tools": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-user-approval": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-working-directory": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-attachment": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-brand": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-error": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-scope": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-session": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-session-data": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-session-data-persisted": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-session-projection": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-session-store": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-settings": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-tool-registry-native": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-user-approval": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-working-directory": "0.3.0-rc.3",
     "@deepseek-ai/schemastery": "3.20.0",
     "@types/node": "^26.2.0",
     "oxlint": "^0.18.1",
     "typescript": "^7.0.2",
-    "@deepseek-ai/dsh-agent": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-app-boot": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-fs": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-session-persistence": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-session-projection-cache": "0.3.0-rc.2"
+    "@deepseek-ai/dsh-agent": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-app-boot": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-fs": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-session-persistence": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-session-projection-cache": "0.3.0-rc.3"
   },
   "scripts": {
     "check": "pnpm run lint && pnpm run check:version && pnpm run typecheck && pnpm test && pnpm run check:readmes && pnpm run verify:self-contained && pnpm run check:lockfile && npm run typecheck:ci && npm run check:client && npm run check:coverage && npm run verify:artifacts",
