@@ -44,7 +44,7 @@ dsh plugin --profile <name> add dsh-memento
 - **साझा और मल्टी-एजेंट स्कोप।** `sharedUserGlobals` user/user-global लेखन को presets के बीच साझा करता है; `recall.historyScope` / `recall.historyAgents` इतिहास खोज को नियंत्रित करते हैं; snapshot हेडर दृश्य और वैश्विक उपयोग अलग होने पर दोनों दिखाते हैं।
 - **रिट्रीवल और IDs।** असिंक्रोनस embedding/retrieval अनुबंध, id/version/text से keyed vector कैश, `retrieval.embeddingId`, tags फ़िल्टर, `id` + `expectedVersion` लेखन, और version/sessionId provenance। वैकल्पिक real-provider helper: `dsh-memento/embedding-openai`।
 - **वैकल्पिक JSON बैकएंड।** `storageBackend: 'json'` एक JSON दस्तावेज़ सहेजता है और SQLite query/transaction semantics मेमोरी में रखता है; MCP भी इसे पढ़ सकता है और प्रोपोज़ल कतार में डाल सकता है।
-- **क्लाइंट और संगतता।** पैनल `shell.overlay` स्लॉट से माउंट होता है (lifecycle cleanup, theme tokens); सेटिंग्स/पैनल देर से आने वाली सेवाओं और mount-prefixed URLs को संभालते हैं। DSH `0.3.0-rc.3` पर सत्यापित।
+- **क्लाइंट और संगतता।** पैनल `shell.overlay` स्लॉट से माउंट होता है (lifecycle cleanup, theme tokens); सेटिंग्स/पैनल देर से आने वाली सेवाओं और mount-prefixed URLs को संभालते हैं। DSH `0.3.0-rc.4` पर सत्यापित।
 
 ## यह क्या है
 
@@ -410,7 +410,7 @@ Claude Desktop (`claude_desktop_config.json`) उदाहरण:
 
 ## अन्य DSH प्लगइनों के साथ इंटरऑपरेबिलिटी
 
-**DSH `0.3.0-rc.3`** (वह रनटाइम जिसके लिए यह README प्रकाशित है) और 2026-10-05 को सर्वे किए गए उच्च-स्टार प्लगइन सेट के विरुद्ध सत्यापित।
+**DSH `0.3.0-rc.4`** (वह रनटाइम जिसके लिए यह README प्रकाशित है) और 2026-10-05 को सर्वे किए गए उच्च-स्टार प्लगइन सेट के विरुद्ध सत्यापित।
 
 यह प्लगइन अन्य प्लगइनों में **हस्तक्षेप नहीं करता**, उन उच्च-स्टार प्लगइनों सहित जो व्यापक रूप से इंस्टॉल हैं:
 

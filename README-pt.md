@@ -44,7 +44,7 @@ dsh plugin --profile <name> add dsh-memento
 - **Escopo compartilhado e multiagente.** `sharedUserGlobals` compartilha escritas user/user-global entre presets; `recall.historyScope` / `recall.historyAgents` controlam o histórico; cabeçalhos de snapshot mostram uso visível e global quando diferem.
 - **Recuperação e IDs.** Contrato de embedding/retrieval assíncrono, cache vetorial por id/version/text, `retrieval.embeddingId`, filtros de tags, escritas `id` + `expectedVersion` e procedência version/sessionId. Helper opcional: `dsh-memento/embedding-openai`.
 - **Backend JSON opcional.** `storageBackend: 'json'` grava um documento JSON e mantém a semântica SQLite em memória; o MCP também lê e enfileira propostas.
-- **Cliente e compatibilidade.** Painel no slot `shell.overlay` (limpeza de ciclo de vida, theme tokens); ajustes/painel toleram serviços tardios e URLs com prefixo. Verificado no DSH `0.3.0-rc.3`.
+- **Cliente e compatibilidade.** Painel no slot `shell.overlay` (limpeza de ciclo de vida, theme tokens); ajustes/painel toleram serviços tardios e URLs com prefixo. Verificado no DSH `0.3.0-rc.4`.
 
 ## O que é
 
@@ -410,7 +410,7 @@ Nenhum dos dois. O orçamento é verificado duas vezes no serviço (antes e depo
 
 ## Interoperabilidade com outros plugins DSH
 
-Verificado contra **DSH `0.3.0-rc.3`** (o runtime para o qual este README é publicado) e o conjunto de plugins com mais estrelas pesquisado em 2026-10-05.
+Verificado contra **DSH `0.3.0-rc.4`** (o runtime para o qual este README é publicado) e o conjunto de plugins com mais estrelas pesquisado em 2026-10-05.
 
 Este plugin **não interfere** em outros plugins, incluindo os de mais estrelas:
 

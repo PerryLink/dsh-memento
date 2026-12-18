@@ -50,6 +50,8 @@
     "THIRD_PARTY_NOTICES.md",
     "docs/protocol-v1.md",
     "docs/protocol-v1.zh.md",
+    "docs/DETAIL-NOTES.md",
+    "docs/DETAIL-NOTES.zh.md",
     "docs/DETAIL.md",
     "docs/DETAIL.zh.md",
     "docs/adapters-guide.md",
@@ -60,7 +62,8 @@
     "test/protocol-conformance",
     "PRIVACY.md",
     "icon.svg",
-    "locale/*.json"
+    "locale/*.json",
+    "docs/assets/dsh-memento-demo.png"
   ],
   "repository": {
     "type": "git",

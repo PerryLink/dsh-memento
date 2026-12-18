@@ -44,7 +44,7 @@ dsh plugin --profile <name> add dsh-memento
 - **共享与多 agent。** `sharedUserGlobals` 让 user/user-global 写入跨 preset 共享；`recall.historyScope` / `recall.historyAgents` 控制历史会话检索；快照头在可见用量与全局用量不同时同时显示。
 - **检索与 ID。** embedding/retrieval 契约支持异步；向量缓存按 id/version/text 复用；`retrieval.embeddingId` 选择真实 provider；支持 tags 过滤、`id` + `expectedVersion` 乐观并发写、version/sessionId 出处。可选真实 provider helper：`dsh-memento/embedding-openai`。
 - **可选 JSON 后端。** `storageBackend: 'json'` 以单 JSON 文档持久化、内存 SQLite 保持查询/事务语义；MCP 也可只读检索并向 JSON 排队提案。
-- **客户端与兼容性。** 面板迁入 `shell.overlay` 槽位（生命周期清理、主题 token）；设置/面板处理晚到服务与挂载前缀 URL。已在 DSH `0.3.0-rc.3` 核验。
+- **客户端与兼容性。** 面板迁入 `shell.overlay` 槽位（生命周期清理、主题 token）；设置/面板处理晚到服务与挂载前缀 URL。已在 DSH `0.3.0-rc.4` 核验。
 
 ## 它是什么
 
@@ -414,7 +414,7 @@ profile patch 覆盖示例：
 
 ## 与其他 DSH 插件的互操作性
 
-已对照 **DSH `0.3.0-rc.3`**（本 README 面向的运行时）与 2026-10-05 实测的高星插件集验证。
+已对照 **DSH `0.3.0-rc.4`**（本 README 面向的运行时）与 2026-10-05 实测的高星插件集验证。
 
 本插件**不干扰**其他插件，包括广泛安装的高星插件：
 

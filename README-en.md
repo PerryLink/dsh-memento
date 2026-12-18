@@ -44,7 +44,7 @@ dsh plugin --profile <name> add dsh-memento
 - **Shared and multi-agent scope.** `sharedUserGlobals` shares user/user-global writes across presets; `recall.historyScope` / `recall.historyAgents` control history recall; snapshot headers show both visible and all-agent usage when they differ.
 - **Retrieval and IDs.** Async embedding/retrieval contract, a vector cache keyed by id/version/text, `retrieval.embeddingId`, tag filters, `id` + `expectedVersion` optimistic writes, and version/session provenance. Optional real-provider helper: `dsh-memento/embedding-openai`.
 - **Optional JSON backend.** `storageBackend: 'json'` persists one JSON document while keeping SQLite query/transaction semantics in memory; MCP can read it and queue proposals too.
-- **Client and compatibility.** The panel mounts through the `shell.overlay` slot (lifecycle cleanup, theme tokens); settings/panel handle late services and mount-prefixed URLs. Verified on DSH `0.3.0-rc.3`.
+- **Client and compatibility.** The panel mounts through the `shell.overlay` slot (lifecycle cleanup, theme tokens); settings/panel handle late services and mount-prefixed URLs. Verified on DSH `0.3.0-rc.4`.
 
 ## What it is
 
@@ -414,7 +414,7 @@ Neither. The budget is checked twice in the service (before and after approval);
 
 ## Interoperability with other DSH plugins
 
-Verified against **DSH `0.3.0-rc.3`** (the runtime this README ships for) and the high-star plugin set surveyed on 2026-10-05.
+Verified against **DSH `0.3.0-rc.4`** (the runtime this README ships for) and the high-star plugin set surveyed on 2026-10-05.
 
 This plugin **does not interfere** with other plugins, including the widely installed high-star ones:
 
