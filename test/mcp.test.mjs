@@ -90,7 +90,11 @@ test('memory_propose：默认关闭；显式启用后只排队 pending proposal�
   const dir = seedDb()
   const dbPath = path.join(dir, 'memory.db')
   const readOnly = new ReadOnlyMemoryStore(dbPath)
+  let writer
+  // Close every store before removing the directory: on Windows an open
+  // SQLite handle makes rmSync fail with EPERM.
   t.after(() => {
+    writer?.close()
     readOnly.close()
     rmSync(dir, { recursive: true, force: true })
   })
@@ -115,8 +119,7 @@ test('memory_propose：默认关闭；显式启用后只排队 pending proposal�
   assert.equal(created.scope, 'workspace')
   assert.equal(created.status, 'pending')
 
-  const writer = openMemoryStore(dbPath)
-  t.after(() => writer.close())
+  writer = openMemoryStore(dbPath)
   const pending = writer.proposalList('pending')
   assert.equal(pending.length, 1)
   assert.equal(pending[0].text, '外部 agent 的待审批提案')
