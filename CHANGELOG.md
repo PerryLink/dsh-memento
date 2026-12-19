@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-19
+
 ### Fixed
 
 - Windows CI: the scope/MCP tests now compare the platform-normalized workspace key (`path.resolve` plus lowercase on `win32`) instead of hard-coding POSIX paths, and the MCP test closes its store handles before removing the temp directory.

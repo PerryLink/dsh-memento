@@ -6,7 +6,7 @@
 
 # dsh-memento
 
-Versión actual `0.6.3`.
+Versión actual `0.6.4`.
 
 **Recuerda entre sesiones, con cada escritura detrás de una puerta de aprobación y de un rastro de auditoría.**
 
