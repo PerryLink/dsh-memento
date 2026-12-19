@@ -56,6 +56,8 @@ dsh plugin --profile <name> add dsh-memento
 
 **参见同类。** `dsh-mnemon` 是带 mem0/Honcho 托管 provider 的 framework，锁在 0.2.1 线；`@openviking/dsh-memory-plugin` 是 Volcengine 示例，未声明 dsh engine；`dsh-plugin-memory` 是最接近的同类，无 provenance。`dsh-memento` 是本地 SQLite + 审批门 + 审计链，不是托管 provider 的 drop-in。
 
+**四项性质，一条接缝**：有界（每轨/每层硬性字符预算）、可审计（审批对 + 插件审计表）、可移植（`/memory export` / `import`、JSON 后端与协议适配器注册表）、需权限（写入经服务内审批门；零网络、零凭据）。这是社区能力接缝，不是 DeepSeek 官方记忆产品，也不是托管记忆仓库。
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-dark.svg">
   <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-light.svg" width="100%" alt="dsh-memento 结构图（会话间的回环）：会话 S1 的 memory 工具、/memory 命令与适配器 seed 先做预算预检与唯一子串定位，再经服务内部的审批门（writePolicy ask/auto/off，approval/asked + approval/decided，载荷为将被改动的全文）写入 memory.db（entries / audit / proposals / meta，WAL、0600）；审计由审批对、插件审计表与快照行组成；下一次会话首次 assemble 同步读库，把冻结快照注入 systemPrompt 段（order -50）；检索走大小写不敏感子串，vector 可选；MCP 入口默认只读、可 opt-in propose">
@@ -404,6 +406,7 @@ profile patch 覆盖示例：
 - **权限**：workshop 清单声明 `harness:tool`、`filesystem:read`、`filesystem:write`，以及 `network:none` / `subprocess:none` / `shell:none` / `python:none` / `credentials:none`。写审批走官方审批接缝。
 - **数据**：本地 SQLite 数据库（`0600`），零网络、零凭据。
 - **会话日志**：审计完整性来自审批对（`approval/asked` + `approval/decided`）加插件自有审计表；会话日志侧的缺口由 `/memory audit` 明示，宿主收录 `memory/*` 后自动消失。
+- **遥测**：无。本插件不含分析统计、没有托管账户，也不向 PerryLink 发送任何数据（见 [PRIVACY.md](PRIVACY.md)）。
 
 ## 已知限制
 

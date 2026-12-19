@@ -52,6 +52,8 @@ Escribe algo que merezca recordarse y estará esperando al modelo al inicio de l
 
 **Véase también.** `dsh-mnemon` es un framework con proveedores alojados mem0/Honcho, fijado a la línea 0.2.1; `@openviking/dsh-memory-plugin` es un ejemplo de Volcengine sin `dsh` engine declarado; `dsh-plugin-memory` es el más cercano en especie y no tiene procedencia. `dsh-memento` es la costura SQLite local con puerta de aprobación y auditoría, no un reemplazo directo de los proveedores alojados.
 
+**Cuatro propiedades, una costura:** acotada (presupuestos duros de caracteres por pista/capa), auditable (par de aprobaciones + tabla de auditoría del plugin), portable (`/memory export`/`import`, backend JSON y registro de adaptadores del protocolo) y con permisos (las escrituras pasan por la puerta de aprobación dentro del servicio; cero red, cero credenciales). Es una costura comunitaria, no un producto de memoria oficial de DeepSeek ni un almacén de memoria alojado.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-dark.svg">
   <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-light.svg" width="100%" alt="Estructura de dsh-memento (un bucle entre dos sesiones): en la sesión S1 la herramienta memory, el comando /memory y el seed de adaptadores hacen la comprobación de presupuesto y la coincidencia única de subcadena, y luego pasan la puerta de aprobación interna (writePolicy ask/auto/off, approval/asked + approval/decided, con el texto completo como carga) antes de llegar a memory.db (entries / audit / proposals / meta, WAL, 0600); la auditoría es el par de aprobación, la tabla de auditoría del plugin y la fila de la instantánea; el primer assemble de la sesión siguiente lee el almacén de forma síncrona y congela una instantánea en el segmento systemPrompt (orden -50); la recuperación es subcadena sin distinguir mayúsculas, con vector opcional; la entrada MCP es de solo lectura por defecto, con propuestas opt-in">
@@ -401,6 +403,7 @@ Ninguna de las dos cosas. El presupuesto se comprueba dos veces en el servicio (
 - **Permisos**: el manifiesto de workshop declara `harness:tool`, `filesystem:read`, `filesystem:write` y `network:none` / `subprocess:none` / `shell:none` / `python:none` / `credentials:none`. La aprobación de escritura usa la costura oficial de aprobación.
 - **Datos**: base de datos SQLite local (`0600`), cero red, cero credenciales.
 - **Registro de sesión**: la completitud de auditoría proviene del par de aprobación (`approval/asked` + `approval/decided`) más la tabla de auditoría del plugin; la brecha del lado del registro de sesión se declara en `/memory audit` y desaparece cuando el host registra `memory/*`.
+- **Telemetría**: ninguna. El plugin no añade analítica, no tiene cuenta alojada y no envía datos a PerryLink (véase [PRIVACY.md](PRIVACY.md)).
 
 ## Limitaciones conocidas
 

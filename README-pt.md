@@ -52,6 +52,8 @@ Anote algo que valha a pena lembrar e ele estará esperando o modelo no início 
 
 **Veja também.** `dsh-mnemon` é um framework com provedores hospedados mem0/Honcho, fixado na linha 0.2.1; `@openviking/dsh-memory-plugin` é um exemplo da Volcengine sem `dsh` engine declarado; `dsh-plugin-memory` é o mais próximo em espécie e não tem procedência. O `dsh-memento` é a costura SQLite local com porta de aprovação e auditoria, não um substituto direto dos provedores hospedados.
 
+**Quatro propriedades, uma costura:** limitada (orçamentos rígidos de caracteres por trilha/camada), auditável (par de aprovações + tabela de auditoria do plugin), portável (`/memory export`/`import`, backend JSON e registro de adaptadores do protocolo) e com permissões (as gravações passam pelo portão de aprovação dentro do serviço; zero rede, zero credenciais). É uma costura comunitária, não um produto de memória oficial da DeepSeek nem um armazém de memória hospedado.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-dark.svg">
   <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-light.svg" width="100%" alt="Estrutura do dsh-memento (um ciclo entre duas sessões): na sessão S1 a ferramenta memory, o comando /memory e o seed de adaptadores fazem a checagem de orçamento e a correspondência única de subcadeia, e então passam a porta de aprovação interna (writePolicy ask/auto/off, approval/asked + approval/decided, com o texto completo como carga) antes de chegar a memory.db (entries / audit / proposals / meta, WAL, 0600); a auditoria é o par de aprovação, a tabela de auditoria do plugin e a linha do instantâneo; o primeiro assemble da sessão seguinte lê o armazém de forma síncrona e congela um instantâneo no segmento systemPrompt (ordem -50); a recuperação é subcadeia sem distinção de maiúsculas, com vetor opcional; a entrada MCP é somente leitura por padrão, com propostas opt-in">
@@ -401,6 +403,7 @@ Nenhum dos dois. O orçamento é verificado duas vezes no serviço (antes e depo
 - **Permissões**: o manifesto de workshop declara `harness:tool`, `filesystem:read`, `filesystem:write` e `network:none` / `subprocess:none` / `shell:none` / `python:none` / `credentials:none`. A aprovação de escrita usa a costura oficial de aprovação.
 - **Dados**: banco de dados SQLite local (`0600`), zero rede, zero credenciais.
 - **Log de sessão**: a completude da auditoria vem do par de aprovação (`approval/asked` + `approval/decided`) mais a tabela de auditoria do plugin; a lacuna do lado do log de sessão é declarada em `/memory audit` e desaparece quando o host registra `memory/*`.
+- **Telemetria**: nenhuma. O plugin não adiciona análises, não tem conta hospedada e não envia dados à PerryLink (veja [PRIVACY.md](PRIVACY.md)).
 
 ## Limitações conhecidas
 

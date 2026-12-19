@@ -52,6 +52,8 @@ dsh plugin --profile <name> add dsh-memento
 
 **यह भी देखें।** `dsh-mnemon` mem0/Honcho होस्टेड प्रोवाइडर वाला framework है, 0.2.1 लाइन पर पिन; `@openviking/dsh-memory-plugin` Volcengine का उदाहरण है जिसमें dsh engine घोषित नहीं; `dsh-plugin-memory` प्रकार में सबसे निकट है और उसकी कोई provenance नहीं। `dsh-memento` स्थानीय SQLite + अनुमोदन द्वार + ऑडिट श्रृंखला है, होस्टेड प्रोवाइडर का drop-in नहीं।
 
+**चार गुण, एक seam:** सीमित (प्रति ट्रैक/परत कठोर वर्ण बजट), ऑडिट-योग्य (approval जोड़ी + प्लगइन ऑडिट तालिका), पोर्टेबल (`/memory export`/`import`, JSON बैकएंड और प्रोटोकॉल adapter रजिस्ट्री), और अनुमति-आधारित (लेखन सेवा के भीतर approval द्वार से गुज़रता है; शून्य नेटवर्क, शून्य क्रेडेंशियल)। यह एक सामुदायिक क्षमता seam है, DeepSeek का आधिकारिक स्मृति उत्पाद या होस्टेड स्मृति वेयरहाउस नहीं।
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-dark.svg">
   <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-light.svg" width="100%" alt="dsh-memento संरचना (दो सत्रों के बीच एक चक्र): सत्र S1 में memory टूल, /memory कमांड और adapter seed बजट प्रीचेक तथा अद्वितीय सबस्ट्रिंग मिलान करते हैं, फिर सेवा के भीतर के अनुमोदन द्वार (writePolicy ask/auto/off, approval/asked + approval/decided, पूरा बदला हुआ पाठ payload) से गुज़रकर memory.db (entries / audit / proposals / meta, WAL, 0600) में लिखते हैं; ऑडिट अनुमोदन जोड़ी, प्लगइन ऑडिट तालिका और स्नैपशॉट पंक्ति से बनता है; अगले सत्र का पहला assemble स्टोर को सिंक्रोनस रूप से पढ़कर systemPrompt खंड (order -50) में एक फ़्रोज़न स्नैपशॉट डालता है; पुनर्प्राप्ति केस-असंवेदी सबस्ट्रिंग है, vector वैकल्पिक; MCP प्रवेश डिफ़ॉल्ट रूप से केवल-पढ़ने वाला है, opt-in प्रोपोज़ल के साथ">
@@ -401,6 +403,7 @@ Claude Desktop (`claude_desktop_config.json`) उदाहरण:
 - **अनुमतियाँ**: workshop मैनिफ़ेस्ट `harness:tool`, `filesystem:read`, `filesystem:write` और `network:none` / `subprocess:none` / `shell:none` / `python:none` / `credentials:none` घोषित करता है। लेखन अनुमोदन आधिकारिक अनुमोदन सीम पर चलता है।
 - **डेटा**: स्थानीय SQLite डेटाबेस (`0600`), शून्य नेटवर्क, शून्य क्रेडेंशियल।
 - **सत्र लॉग**: ऑडिट पूर्णता अनुमोदन जोड़ी (`approval/asked` + `approval/decided`) और प्लगइन की अपनी ऑडिट तालिका से आती है; सेशन लॉग वाली कमी `/memory audit` में घोषित होती है और होस्ट के `memory/*` दर्ज करते ही हट जाती है।
+- **टेलीमेट्री**: कोई नहीं। यह प्लगइन कोई एनालिटिक्स नहीं जोड़ता, इसका कोई होस्टेड खाता नहीं है, और यह PerryLink को कोई डेटा नहीं भेजता (देखें [PRIVACY.md](PRIVACY.md))।
 
 ## ज्ञात सीमाएँ
 

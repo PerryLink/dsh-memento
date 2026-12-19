@@ -52,6 +52,8 @@ Write down something worth remembering and it is waiting for the model at the st
 
 **See also.** `dsh-mnemon` is a framework with mem0/Honcho hosted providers, pinned to the 0.2.1 line; `@openviking/dsh-memory-plugin` is a Volcengine example with no declared dsh engine; `dsh-plugin-memory` is the closest in kind and has no provenance. `dsh-memento` is the local SQLite seam with an approval gate and audit trail, not a drop-in for the hosted providers.
 
+**Four properties, one seam:** bounded (hard per-track/per-layer character budgets), auditable (approval pair + plugin audit table), portable (`/memory export`/`import`, a JSON backend, and the protocol adapter registry), and permissioned (writes go through the in-service approval gate; zero network, zero credentials). This is a community capability seam, not an official DeepSeek memory product or a hosted memory warehouse.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-dark.svg">
   <img src="https://raw.githubusercontent.com/PerryLink/dsh-memento/main/docs/assets/dsh-memento-flow-v5-light.svg" width="100%" alt="dsh-memento structure (a loop between two sessions): in session S1 the memory tool, the /memory command and the adapter seed run the budget precheck and the unique substring match, then pass the in-service approval gate (writePolicy ask/auto/off, approval/asked + approval/decided, payload = the full changed text) before landing in memory.db (entries / audit / proposals / meta, WAL, 0600); the audit chain is the approval pair, the plugin audit table and the snapshot row; the next session's first assemble reads the store synchronously and freezes one snapshot into the systemPrompt segment (order -50); retrieval is case-insensitive substring with an optional vector path; the MCP entry point is read-only by default with opt-in proposal intake">
@@ -404,6 +406,7 @@ Neither. The budget is checked twice in the service (before and after approval);
 - **Permissions**: declares `harness:tool`, `filesystem:read`, `filesystem:write`, and `network:none` / `subprocess:none` / `shell:none` / `python:none` / `credentials:none` in its workshop manifest. Write approval rides the official approval seam.
 - **Data**: local SQLite database (`0600`), zero network, zero credentials.
 - **Session log**: audit completeness comes from the approval pair (`approval/asked` + `approval/decided`) plus the plugin's own audit table; the session-log side of that gap is declared in `/memory audit` and disappears once the host registers `memory/*`.
+- **Telemetry**: none. This plugin adds no analytics, has no hosted account, and sends no data to PerryLink (see [PRIVACY.md](PRIVACY.md)).
 
 ## Known limitations
 

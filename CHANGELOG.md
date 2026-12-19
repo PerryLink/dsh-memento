@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows CI: the scope/MCP tests now compare the platform-normalized workspace key (`path.resolve` plus lowercase on `win32`) instead of hard-coding POSIX paths.
+
+### Docs
+
+- README: document the bounded, auditable, portable, permissioned positioning and add explicit no-telemetry statements to all five READMEs.
+
 ## [0.6.3] - 2026-12-18
 
 - **修复发布锁文件**：同步 `package-lock.json` 至 DSH `0.3.0-rc.4` 依赖（含 `@deepseek-ai/cordis` 4.2.1 等）；上一版本 `0.6.2` 的发布工作流因 `npm ci` 锁文件与 `package.json` 不一致而失败、未发布 npm；本版为修正后的补发版本。
