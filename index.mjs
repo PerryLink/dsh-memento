@@ -1978,22 +1978,37 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
         return session === undefined || session === null ? '' : (taskRecallTexts.get(session) ?? '')
       },
     })
+    const PRE_STEP_RECALL_BUDGET_MS = 80
+    const PRE_STEP_CIRCUIT_COOLDOWN_MS = 60_000
+    let preStepCircuitUntil = 0
     ctx.on('agent/pre-step', (/** @type {unknown} */ rawPayload, /** @type {() => Promise<any>} */ next) => {
       if (live.recall.taskAware === true) {
         const payload = /** @type {{agent?: {session?: MemorySessionLike | null} | null, messages?: unknown[]} | null | undefined} */ (rawPayload)
         const session = payload?.agent?.session
         if (session !== undefined && session !== null) {
-          let prompt = ''
-          for (const message of Array.isArray(payload?.messages) ? payload.messages : []) {
-            const record = /** @type {{source?: {kind?: unknown}} | null | undefined} */ (message)
-            if (record?.source?.kind !== 'user') continue
-            const text = extractEventText({ data: message })
-            if (text.trim().length > 0) prompt = text.trim()
-          }
-          if (prompt.length > 0) {
-            taskRecallTexts.set(session, computeTaskRecall(session, prompt))
-          } else {
+          const now = Date.now()
+          if (now < preStepCircuitUntil) {
             taskRecallTexts.set(session, '')
+          } else {
+            let prompt = ''
+            for (const message of Array.isArray(payload?.messages) ? payload.messages : []) {
+              const record = /** @type {{source?: {kind?: unknown}} | null | undefined} */ (message)
+              if (record?.source?.kind !== 'user') continue
+              const text = extractEventText({ data: message })
+              if (text.trim().length > 0) prompt = text.trim()
+            }
+            if (prompt.length > 0) {
+              const startedAt = performance.now()
+              const recalled = computeTaskRecall(session, prompt)
+              const elapsedMs = performance.now() - startedAt
+              if (elapsedMs > PRE_STEP_RECALL_BUDGET_MS) {
+                preStepCircuitUntil = now + PRE_STEP_CIRCUIT_COOLDOWN_MS
+                console.warn(`dsh-memento: pre-step task recall took ${Math.round(elapsedMs)}ms (> ${PRE_STEP_RECALL_BUDGET_MS}ms budget); circuit-breaking for 60s`)
+              }
+              taskRecallTexts.set(session, recalled)
+            } else {
+              taskRecallTexts.set(session, '')
+            }
           }
         }
       }
