@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-18
+
+- **修复发布锁文件**：同步 `package-lock.json` 至 DSH `0.3.0-rc.4` 依赖（含 `@deepseek-ai/cordis` 4.2.1 等）；上一版本 `0.6.2` 的发布工作流因 `npm ci` 锁文件与 `package.json` 不一致而失败、未发布 npm；本版为修正后的补发版本。
+
 ## [0.6.2] - 2026-12-18
 
 - Compatibility: verify against DeepSeek Harness 0.3.0-rc.4 and refresh the README verification stamps; devDependencies/toolchain pins are aligned to 0.3.0-rc.4 (engines.dsh/peers only append >=0.3.0-0 <0.4.0-0 where the previous range did not already admit it).
