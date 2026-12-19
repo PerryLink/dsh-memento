@@ -56,6 +56,13 @@ function teardown(mounted) {
   rmSync(mounted.dir, { recursive: true, force: true })
 }
 
+// workspaceKeyOf() resolves the session cwd and lowercases it on Windows;
+// expect the same platform-normalized key instead of a raw POSIX literal.
+function expectedWorkspaceKey(value) {
+  const resolved = path.resolve(value)
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
 function provideAgentPresets(mock, resolve) {
   mock.ctx.provide('agentPresets', { presetForSession: resolve })
 }
@@ -81,7 +88,7 @@ test('agentPreset projection 决定当前 agent 键：写、快照、query、rec
   const entries = service.store.listEntries()
   assert.equal(entries.length, 1)
   assert.equal(entries[0].agentKey, 'new', '写入必须落当前 projection，而不是 header 的 old')
-  assert.equal(entries[0].workspaceKey, '/workspace/A')
+  assert.equal(entries[0].workspaceKey, expectedWorkspaceKey('/workspace/A'))
 
   const viewNew = makeSession({ id: 's-view-new', cwd: '/workspace/A', agentPreset: 'old' })
   viewNew.__currentPreset = 'new'
@@ -138,7 +145,7 @@ test('手动 propose：tool 入口写入当前 workspace/agent，快照可见；
   )
   assert.equal(result.ok, true)
   const proposal = service.store.proposalList('pending')[0]
-  assert.equal(proposal.workspaceKey, '/workspace/A')
+  assert.equal(proposal.workspaceKey, expectedWorkspaceKey('/workspace/A'))
   assert.equal(proposal.agentKey, 'coding')
 
   const viewA = makeSession({ id: 's-a', cwd: '/workspace/A' })
@@ -153,7 +160,7 @@ test('手动 propose：tool 入口写入当前 workspace/agent，快照可见；
   assert.equal(approved.kind, 'success')
   const entry = service.store.listEntries()[0]
   assert.equal(entry.text, 'A 工作区的待审批提案')
-  assert.equal(entry.workspaceKey, '/workspace/A')
+  assert.equal(entry.workspaceKey, expectedWorkspaceKey('/workspace/A'))
   assert.equal(entry.agentKey, 'coding')
 })
 
@@ -169,7 +176,7 @@ test('手动 propose：/memory proposals capture 也带当前作用域', async (
   const captured = await handleMemoryCommand(mock.ctx, service, { ...invocation, rawInput: 'proposals capture 命令捕获的提案' })
   assert.equal(captured.kind, 'success')
   const proposal = service.store.proposalList('pending')[0]
-  assert.equal(proposal.workspaceKey, '/workspace/C')
+  assert.equal(proposal.workspaceKey, expectedWorkspaceKey('/workspace/C'))
   assert.equal(proposal.agentKey, 'chat')
   const viewC = makeSession({ id: 's-c', cwd: '/workspace/C' })
   viewC.__currentPreset = 'chat'
@@ -191,7 +198,7 @@ test('公共 propose + memory/changed：只产提案、可通知，不绕过审�
     { track: 'agent', scope: 'workspace', text: '公共插件提交的提案', source: 'plugin-test' },
     { agent: makeAgent(session) },
   )
-  assert.equal(proposal.workspaceKey, '/workspace/P')
+  assert.equal(proposal.workspaceKey, expectedWorkspaceKey('/workspace/P'))
   assert.equal(proposal.agentKey, 'coding')
   assert.equal(changes.at(-1).action, 'propose')
   assert.equal(changes.at(-1).proposal.id, proposal.id)

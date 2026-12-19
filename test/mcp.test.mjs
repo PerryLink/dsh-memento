@@ -18,6 +18,13 @@ import {
   MCP_PROTOCOL_VERSION,
 } from '../lib/mcp.mjs'
 
+// createMcpServer() normalizes defaultWorkspaceKey through workspaceKeyOf():
+// resolve it and lowercase on Windows, matching the provider's stored key.
+function expectedWorkspaceKey(value) {
+  const resolved = path.resolve(value)
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
 /** 建临时库并写入若干记忆，返回临时目录（关闭清理交给调用方单一 t.after）。 */
 function seedDb() {
   const dir = mkdtempSync(path.join(tmpdir(), 'dsh-memento-mcp-'))
@@ -113,7 +120,7 @@ test('memory_propose：默认关闭；显式启用后只排队 pending proposal�
   const pending = writer.proposalList('pending')
   assert.equal(pending.length, 1)
   assert.equal(pending[0].text, '外部 agent 的待审批提案')
-  assert.equal(pending[0].workspaceKey, '/workspace/A')
+  assert.equal(pending[0].workspaceKey, expectedWorkspaceKey('/workspace/A'))
   assert.equal(pending[0].agentKey, 'coding')
   assert.equal(pending[0].source, 'mcp:claude-code')
   assert.equal(writer.listEntries().length, 3, 'propose 不得直接写 entries')
