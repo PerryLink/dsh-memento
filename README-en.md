@@ -6,7 +6,7 @@
 
 # dsh-memento
 
-Current version `0.6.4`.
+Current version `0.6.5`.
 
 **Remember across sessions — with every write behind an approval gate and an audit trail.**
 
