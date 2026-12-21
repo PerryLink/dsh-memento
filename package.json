@@ -1,6 +1,6 @@
 {
   "name": "dsh-memento",
-  "description": "Bounded, layered, approval-gated, auditable cross-session memory for DeepSeek Harness — a capability seam (ctx.memory service + local SQLite provider + memory tool + frozen snapshot injection), not another memory warehouse",
+  "description": "Bounded, layered, approval-gated, auditable cross-session memory seam for DeepSeek Harness: ctx.memory service, local SQLite/JSON provider, memory tool, frozen snapshot injection, optional OpenAI embeddings, and MCP bridge.",
   "version": "0.6.5",
   "contributors": [
     {
@@ -15,6 +15,7 @@
   "type": "module",
   "main": "./index.mjs",
   "types": "./types.d.ts",
+  "icon": "./icon.svg",
   "bin": {
     "dsh-memento-mcp": "./bin/mcp-server.mjs"
   },
@@ -63,7 +64,8 @@
     "PRIVACY.md",
     "icon.svg",
     "locale/*.json",
-    "docs/assets/dsh-memento-demo.png"
+    "docs/*.md",
+    "docs/assets/*"
   ],
   "repository": {
     "type": "git",

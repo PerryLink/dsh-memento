@@ -27,12 +27,5 @@
       "Section title reads 'dsh-memento memory' with the shipped description",
       "Discard and Save controls render; field rows are absent (config form unavailable)"
     ]
-  },
-  {
-    "path": "docs/assets/dsh-memento-demo.gif",
-    "kind": "demo",
-    "alt": "Animated dsh-memento terminal session",
-    "caption": "Illustrative mockup: The same run, assembled line by line.",
-    "illustrative": true
   }
 ]
