@@ -1,4 +1,4 @@
 # dsh-memento bundle patch: mount the memory capability seam plugin.
 - insert:
-    - id: perrylink-memento
+    - id: memento
       name: dsh-memento
