@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+// @ts-nocheck
 // Multi-language README sync gate: dynamically discovers all README language
 // files in the repository (including the source README.md) and verifies
 // section-count parity, DSH install command parity (when present in source),
