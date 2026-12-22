@@ -14,6 +14,10 @@ A type-safe `ctx.memory` capability seam and local SQLite provider (`node:sqlite
 > Compatibility: DSH `>=0.2.2-0 <0.4.0-0` · Node `^24.22.3 || >=26.13.1` · License `Apache-2.0` · Last verified `dsh-v0.3.0-rc.4` (2026-12-18)
 <!-- /automd:compat -->
 
+<!-- automd:npm-downloads -->
+> npm total downloads: **32,702** (2026-08-14 to 2026-12-21, [official API](https://api.npmjs.org/downloads/point/2026-08-14:2026-12-21/dsh-memento); raw npm count incl. CI/mirrors/bots)
+<!-- /automd:npm-downloads -->
+
 [简体中文](README.md) · [English](README-en.md)
 
 ```sh
