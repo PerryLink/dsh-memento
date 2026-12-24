@@ -11,7 +11,7 @@
 面向 DeepSeek Harness 的类型安全 `ctx.memory` 能力接缝与本地 SQLite 提供方（`node:sqlite`、WAL、`0600`，默认 `$DSH_HOME/dsh-memento/memory.db`）：内置 `memory` / `memory_recall` 工具、冻结快照系统提示注入、两轨 × 两层 × 按 `agentPreset` 隔离的硬字符预算，以及默认只读、可选 propose 的 stdio MCP 服务器 `dsh-memento-mcp`。
 
 <!-- automd:compat -->
-> 兼容性：DSH `>=0.2.2-0 <0.4.0-0` · Node `^24.22.3 || >=26.13.1` · 协议 `Apache-2.0` · 最近核验 `dsh-v0.3.0-rc.4`（2026-12-18）
+> 兼容性：DSH `>=0.4.0-alpha.1 <0.5.0-0` · Node `^24.22.3 || >=26.13.1` · 协议 `Apache-2.0` · 最近核验 `dsh-v0.4.0-alpha.1`（2026-12-24）
 <!-- /automd:compat -->
 
 <!-- automd:npm-downloads -->
@@ -191,13 +191,13 @@ dsh plugin --profile web add dsh-memento
 
 - **无命名与服务冲突**：仅提供 `memory`、`memoryAdapters`、`memoryEmbedding`、`memoryRetrieval` 四个服务键；工具与面板只读路由均带独立前缀且要求鉴权。
 - **审批链礼让**：监听 `approval/request` 严格通过 `next()` 委托，绝不短路其他插件。
-- **静态体检**：已对照 DSH `0.3.0-rc.4` 验证，`dsh-plugin-doctor` K10–K13 全部 `pass`。
+- **静态体检**：已对照 DSH `0.4.0-alpha.1` 验证，`dsh-plugin-doctor` K10–K13 全部 `pass`。
 
 ## 兼容性
 
 | 维度 | 状态 |
 |---|---|
-| Harness | DeepSeek Harness `>=0.2.2-0 <0.4.0-0`（最近核验 `dsh-v0.3.0-rc.4`，2026-12-18；详见 [docs/compatibility.md](docs/compatibility.md)） |
+| Harness | DeepSeek Harness `>=0.4.0-alpha.1 <0.5.0-0`（最近核验 `dsh-v0.4.0-alpha.1`，2026-12-24；详见 [docs/compatibility.md](docs/compatibility.md)） |
 | Node | `^24.22.3 \|\| >=26.13.1`（内置 `node:sqlite`） |
 | 平台 | Windows / macOS / Linux（无原生编译依赖） |
 | 模型 | 任意 |
