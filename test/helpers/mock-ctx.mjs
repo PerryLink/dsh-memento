@@ -75,7 +75,12 @@ export function createMockCtx(opts = {}) {
         /** @type {Record<string, unknown>} */
         const face = {
           get: (/** @type {string} */ name) => services.get(name),
-          on: (/** @type {string} */ name, /** @type {Function} */ fn, /** @type {object|boolean|undefined} */ options) => ctx.on(name, fn, options),
+          on: (/** @type {string} */ name, /** @type {Function} */ fn, /** @type {object|undefined} */ options) => {
+            if (typeof options === 'boolean') {
+              throw new TypeError('Cordis 0.4.0+ ctx.on() does not accept a boolean third argument; pass { prepend: true } instead')
+            }
+            return ctx.on(name, fn, options)
+          },
           effect(/** @type {() => unknown} */ cb) {
             let cleanup
             try {
