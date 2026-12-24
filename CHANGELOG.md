@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.6.8] - 2026-12-24
+
+### Changed
+
+- test(compat): reject boolean 3rd arg on ctx.on in mock-ctx for DSH 0.4.0+
+- style(theme): adapt client UI to DSH dark mode (--dsw-alias-* tokens)
+
 ## [0.6.7] - 2026-12-23
 
 - Maintenance release: sync the latest repository state, metadata and documentation.
