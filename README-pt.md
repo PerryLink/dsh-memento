@@ -11,7 +11,7 @@
 Uma costura de capacidade `ctx.memory` com tipagem segura e provedor SQLite local (`node:sqlite`, WAL, `0600`, padrão `$DSH_HOME/dsh-memento/memory.db`) para o DeepSeek Harness: inclui as ferramentas `memory` e `memory_recall`, injeção de snapshot congelado no system prompt, orçamentos rígidos de caracteres por camada em 2 trilhas × 2 camadas × `agentPreset`, e um servidor MCP stdio somente leitura (com proposta opt-in) `dsh-memento-mcp`.
 
 <!-- automd:compat -->
-> Compatibilidade: DSH `>=0.2.2-0 <0.4.0-0` · Node `^24.22.3 || >=26.13.1` · Licença `Apache-2.0` · Última verificação `dsh-v0.3.0-rc.4` (2026-12-18)
+> Compatibilidade: DSH `>=0.2.2-0 <0.5.0-0` · Node `^24.22.3 || >=26.13.1` · Licença `Apache-2.0` · Última verificação `dsh-v0.3.0-rc.4` (2026-12-18)
 <!-- /automd:compat -->
 
 <!-- automd:npm-downloads -->
@@ -197,7 +197,7 @@ Nunca. Camadas cheias lançam erros estruturados `BUDGET_EXCEEDED`. O provedor �
 
 | Dimensão | Status |
 |---|---|
-| Harness | DeepSeek Harness `>=0.2.2-0 <0.4.0-0` (última verificação `dsh-v0.3.0-rc.4`, 2026-12-18; veja [docs/compatibility.md](docs/compatibility.md)) |
+| Harness | DeepSeek Harness `>=0.2.2-0 <0.5.0-0` (última verificação `dsh-v0.3.0-rc.4`, 2026-12-18; veja [docs/compatibility.md](docs/compatibility.md)) |
 | Node | `^24.22.3 \|\| >=26.13.1` (`node:sqlite` embutido) |
 | Plataforma | Windows / macOS / Linux (zero compilação nativa) |
 | Modelo | Qualquer um |

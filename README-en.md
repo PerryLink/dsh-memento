@@ -11,7 +11,7 @@
 A type-safe `ctx.memory` capability seam and local SQLite provider (`node:sqlite`, WAL, `0600`, default `$DSH_HOME/dsh-memento/memory.db`) for DeepSeek Harness: ships `memory` and `memory_recall` tools, frozen system-prompt snapshot injection, hard per-layer character budgets across 2 tracks × 2 layers × `agentPreset`, and a read-only (opt-in propose) stdio MCP server `dsh-memento-mcp`.
 
 <!-- automd:compat -->
-> Compatibility: DSH `>=0.2.2-0 <0.4.0-0` · Node `^24.22.3 || >=26.13.1` · License `Apache-2.0` · Last verified `dsh-v0.3.0-rc.4` (2026-12-18)
+> Compatibility: DSH `>=0.2.2-0 <0.5.0-0` · Node `^24.22.3 || >=26.13.1` · License `Apache-2.0` · Last verified `dsh-v0.3.0-rc.4` (2026-12-18)
 <!-- /automd:compat -->
 
 <!-- automd:npm-downloads -->
@@ -197,7 +197,7 @@ Never. Full layers throw structured `BUDGET_EXCEEDED` errors. The provider is a 
 
 | Dimension | Status |
 |---|---|
-| Harness | DeepSeek Harness `>=0.2.2-0 <0.4.0-0` (last verified `dsh-v0.3.0-rc.4`, 2026-12-18; see [docs/compatibility.md](docs/compatibility.md)) |
+| Harness | DeepSeek Harness `>=0.2.2-0 <0.5.0-0` (last verified `dsh-v0.3.0-rc.4`, 2026-12-18; see [docs/compatibility.md](docs/compatibility.md)) |
 | Node | `^24.22.3 \|\| >=26.13.1` (built-in `node:sqlite`) |
 | Platform | Windows / macOS / Linux (zero native compilation) |
 | Model | Any |

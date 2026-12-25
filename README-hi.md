@@ -11,7 +11,7 @@
 DeepSeek Harness के लिए टाइप-सेफ़ `ctx.memory` क्षमता सीम और स्थानीय SQLite प्रदाता (`node:sqlite`, WAL, `0600`, डिफ़ॉल्ट `$DSH_HOME/dsh-memento/memory.db`): इसमें `memory` और `memory_recall` टूल, फ़्रोज़न सिस्टम-प्रॉम्प्ट स्नैपशॉट इंजेक्शन, 2 ट्रैक × 2 लेयर × `agentPreset` पर सख्त प्रति-लेयर वर्ण बजट, और रीड-ओनली (ऑप्ट-इन प्रपोज़) stdio MCP सर्वर `dsh-memento-mcp` शामिल हैं।
 
 <!-- automd:compat -->
-> संगतता: DSH `>=0.2.2-0 <0.4.0-0` · Node `^24.22.3 || >=26.13.1` · लाइसेंस `Apache-2.0` · अंतिम सत्यापन `dsh-v0.3.0-rc.4` (2026-12-18)
+> संगतता: DSH `>=0.2.2-0 <0.5.0-0` · Node `^24.22.3 || >=26.13.1` · लाइसेंस `Apache-2.0` · अंतिम सत्यापन `dsh-v0.3.0-rc.4` (2026-12-18)
 <!-- /automd:compat -->
 
 <!-- automd:npm-downloads -->
@@ -197,7 +197,7 @@ DSH Desktop Market में सभी PerryLink प्लगइन ब्रा
 
 | आयाम | स्थिति |
 |---|---|
-| Harness | DeepSeek Harness `>=0.2.2-0 <0.4.0-0` (अंतिम सत्यापन `dsh-v0.3.0-rc.4`, 2026-12-18; देखें [docs/compatibility.md](docs/compatibility.md)) |
+| Harness | DeepSeek Harness `>=0.2.2-0 <0.5.0-0` (अंतिम सत्यापन `dsh-v0.3.0-rc.4`, 2026-12-18; देखें [docs/compatibility.md](docs/compatibility.md)) |
 | Node | `^24.22.3 \|\| >=26.13.1` (अंतर्निहित `node:sqlite`) |
 | प्लेटफ़ॉर्म | Windows / macOS / Linux (शून्य नेटिव कंपाइलेशन) |
 | मॉडल | कोई भी |
