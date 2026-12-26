@@ -45,8 +45,6 @@ dsh plugin --profile web add dsh-memento
    ```sh
    # npm channel (recommended)
    dsh plugin --profile web add dsh-memento
-   # 1024 store channel: npm i -g dsh1024, then
-   dsh1024 plugin --profile web add dsh-memento
    # git channel (latest main; equivalent to git+https://github.com/PerryLink/dsh-memento.git)
    dsh plugin --profile web add github:PerryLink/dsh-memento
    ```
@@ -71,7 +69,10 @@ dsh plugin --profile web add dsh-memento
 3. **Verify and uninstall**:
 
    ```sh
+   # macOS / Linux
    dsh --profile web --dump-config | grep -A3 'id: memento'
+   # Windows PowerShell
+   dsh --profile web --dump-config | Select-String 'id: memento' -Context 0,3
    # In session: /memory budgets and /memory list
    # Uninstall: dsh plugin --profile web remove dsh-memento (keeps local DB and session logs)
    ```

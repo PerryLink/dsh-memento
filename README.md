@@ -45,8 +45,6 @@ dsh plugin --profile web add dsh-memento
    ```sh
    # npm 渠道（推荐）
    dsh plugin --profile web add dsh-memento
-   # 1024 商店渠道：先 npm i -g dsh1024，再
-   dsh1024 plugin --profile web add dsh-memento
    # git 渠道（最新 main；等价于 git+https://github.com/PerryLink/dsh-memento.git）
    dsh plugin --profile web add github:PerryLink/dsh-memento
    ```
@@ -71,7 +69,10 @@ dsh plugin --profile web add dsh-memento
 3. **验证与卸载**：
 
    ```sh
+   # macOS / Linux
    dsh --profile web --dump-config | grep -A3 'id: memento'
+   # Windows PowerShell
+   dsh --profile web --dump-config | Select-String 'id: memento' -Context 0,3
    # 会话内运行 /memory budgets 与 /memory list
    # 卸载：dsh plugin --profile web remove dsh-memento（保留本地记忆库与会话日志）
    ```

@@ -45,8 +45,6 @@ dsh plugin --profile web add dsh-memento
    ```sh
    # npm चैनल (अनुशंसित)
    dsh plugin --profile web add dsh-memento
-   # 1024 स्टोर चैनल: npm i -g dsh1024, फिर
-   dsh1024 plugin --profile web add dsh-memento
    # git चैनल (नवीनतम main; git+https://github.com/PerryLink/dsh-memento.git के समतुल्य)
    dsh plugin --profile web add github:PerryLink/dsh-memento
    ```
@@ -72,6 +70,8 @@ dsh plugin --profile web add dsh-memento
 
    ```sh
    dsh --profile web --dump-config | grep -A3 'id: memento'
+   # Windows PowerShell
+   dsh --profile web --dump-config | Select-String 'id: memento'
    # सत्र में: /memory budgets और /memory list
    # अनइंस्टॉल: dsh plugin --profile web remove dsh-memento (स्थानीय DB और सत्र लॉग सुरक्षित रखता है)
    ```
