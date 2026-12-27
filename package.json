@@ -216,7 +216,9 @@
     "audit",
     "sqlite",
     "cordis",
-    "llm"
+    "llm",
+    "perrylink",
+    "prompt-modification"
   ],
   "engines": {
     "node": ">=24.9.0 <25",

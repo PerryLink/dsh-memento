@@ -1982,6 +1982,7 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
     const PRE_STEP_CIRCUIT_COOLDOWN_MS = 60_000
     let preStepCircuitUntil = 0
     ctx.on('agent/pre-step', (/** @type {unknown} */ rawPayload, /** @type {() => Promise<any>} */ next) => {
+      if (ctx.fiber?.signal?.aborted) return next()
       if (live.recall.taskAware === true) {
         const payload = /** @type {{agent?: {session?: MemorySessionLike | null} | null, messages?: unknown[]} | null | undefined} */ (rawPayload)
         const session = payload?.agent?.session
@@ -2027,6 +2028,7 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
   // auto-capture：监听会话事件火线，压缩结束后生成记忆提案（只落提案，不写记忆、不调模型）。
   const summaries = new WeakMap()
   ctx.on('session/event', (session, event) => {
+    if (ctx.fiber?.signal?.aborted) return
     handleSessionEvent(
       store,
       session,
@@ -3030,13 +3032,17 @@ export function makeMemoryRecallTool(service, ctx, live) {
       const memory = retriever === null
         ? service.query({ text: args.query, limit }, { sessionId, session, agentKey, workspaceKey })
         : await recallViaRetriever(service, retriever, args.query, limit, { sessionId, session, agentKey, workspaceKey })
+      const fiberSignal = /** @type {{signal?: AbortSignal} | undefined} */ (ctx.fiber)?.signal
+      const recallSignal = fiberSignal && typeof AbortSignal.any === 'function'
+        ? AbortSignal.any([exec.signal, fiberSignal])
+        : exec.signal
       const history = await recallHistory(
         ctx,
         args.query,
         args.historyLimit ?? live.recall.historyLimitDefault,
         live.recall.snippetCap,
         live.recall.snippetChars,
-        exec.signal,
+        recallSignal,
         /** @type {string | undefined} */ (exec.agent?.session?.header?.cwd),
         live.recall.windowDays,
         live.recall.historyScope,
@@ -3108,10 +3114,65 @@ async function recallViaRetriever(service, retriever, query, limit, opts) {
  * @param {string} [currentAgentKey] - 当前会话规范化 agent 键（historyAgents=current 用）。
  * @returns {Promise<{available: boolean, sessions: Array<{sessionId: string, matches: number, snippets: string[]}>, error?: string}>}。
  */
+/**
+ * DSH 0.4.0-rc.1 原生 sessionSearch 全文检索服务适配（覆盖标题、正文、思考块与工具调用）。
+ * @param {import('@deepseek-ai/cordis').Context} ctx
+ * @param {string} query
+ * @param {number} limit
+ * @param {number} snippetCap
+ * @param {number} snippetChars
+ * @param {AbortSignal} signal
+ * @param {string | undefined} cwd
+ * @param {'workspace'|'global'} historyScope
+ * @returns {Promise<{available: boolean, sessions: Array<{sessionId: string, matches: number, snippets: string[]}>} | null>}
+ */
+async function recallViaSessionSearch(ctx, query, limit, snippetCap, snippetChars, signal, cwd, historyScope) {
+  const sessionSearch = /** @type {{search?: (req: Record<string, unknown>, opts?: {signal?: AbortSignal}) => Promise<unknown>} | null | undefined} */ (ctx.get('sessionSearch'))
+  if (!sessionSearch || typeof sessionSearch.search !== 'function') return null
+  try {
+    const raw = await sessionSearch.search({
+      query,
+      limit,
+      ...(historyScope !== 'global' && typeof cwd === 'string' && cwd.length > 0 ? { cwd } : {}),
+    }, { signal })
+    const items = Array.isArray(raw)
+      ? raw
+      : (Array.isArray(/** @type {{hits?: unknown[], results?: unknown[], sessions?: unknown[]}} */ (raw)?.hits)
+        ? /** @type {{hits: unknown[]}} */ (raw).hits
+        : (Array.isArray(/** @type {{results?: unknown[]}} */ (raw)?.results)
+          ? /** @type {{results: unknown[]}} */ (raw).results
+          : (Array.isArray(/** @type {{sessions?: unknown[]}} */ (raw)?.sessions)
+            ? /** @type {{sessions: unknown[]}} */ (raw).sessions
+            : [])))
+    /** @type {Array<{sessionId: string, matches: number, snippets: string[]}>} */
+    const sessions = []
+    for (const item of items.slice(0, limit)) {
+      const rec = /** @type {Record<string, unknown> | null | undefined} */ (item)
+      const sid = typeof rec?.sessionId === 'string' ? rec.sessionId : (typeof rec?.id === 'string' ? rec.id : '')
+      if (!sid) continue
+      const rawSnippets = Array.isArray(rec?.snippets)
+        ? rec.snippets
+        : (typeof rec?.snippet === 'string' ? [rec.snippet] : (typeof rec?.excerpt === 'string' ? [rec.excerpt] : []))
+      const snippets = rawSnippets
+        .filter((s) => typeof s === 'string' && s.trim().length > 0)
+        .slice(0, snippetCap)
+        .map((s) => (s.length > snippetChars ? `${s.slice(0, snippetChars)}…` : s))
+      const matches = typeof rec?.matches === 'number' && rec.matches > 0
+        ? Math.floor(rec.matches)
+        : Math.max(1, snippets.length)
+      sessions.push({ sessionId: sid, matches, snippets })
+    }
+    return { available: true, sessions }
+  } catch {
+    return null
+  }
+}
+
 async function recallHistory(ctx, query, limit, snippetCap, snippetChars, signal, cwd, windowDays, historyScope = 'workspace', historyAgents = 'all', currentAgentKey = '') {
   const sessionQuery = ctx.get('sessionQuery')
   if (sessionQuery === undefined || sessionQuery === null) {
-    return { available: false, sessions: [] }
+    const native = await recallViaSessionSearch(ctx, query, limit, snippetCap, snippetChars, signal, cwd, historyScope)
+    return native ?? { available: false, sessions: [] }
   }
   const queryService = /** @type {{filterSessions: (filters: object[], signal?: AbortSignal) => Promise<Array<{header?: {id?: unknown, agentPreset?: unknown}}>>, filterEvents: (sessionId: string, filters: object[]) => Promise<Array<{seq: number}>>, readSession: (sessionId: string) => Promise<{session?: unknown, events: Array<{seq: number, type?: string, data?: unknown}>}>, readEvent?: (request: {sessionId: string, seq: number, before?: number, after?: number}) => Promise<{target?: {seq: number, type?: string, data?: unknown}, events?: Array<{seq: number, type?: string, data?: unknown}>}>}} */ (sessionQuery)
   try {
@@ -3162,6 +3223,10 @@ async function recallHistory(ctx, query, limit, snippetCap, snippetChars, signal
         // 片段提取失败不影响已确认的命中记录；空 catch 语义：只放弃片段装饰。
       }
       results.push({ sessionId, matches: matched.length, snippets })
+    }
+    if (results.length === 0) {
+      const native = await recallViaSessionSearch(ctx, query, limit, snippetCap, snippetChars, signal, cwd, historyScope)
+      if (native !== null && native.sessions.length > 0) return native
     }
     return { available: true, sessions: results }
   } catch (error) {

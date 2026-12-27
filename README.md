@@ -11,7 +11,7 @@
 面向 DeepSeek Harness 的类型安全 `ctx.memory` 能力接缝与本地 SQLite 提供方（`node:sqlite`、WAL、`0600`，默认 `$DSH_HOME/dsh-memento/memory.db`）：内置 `memory` / `memory_recall` 工具、冻结快照系统提示注入、两轨 × 两层 × 按 `agentPreset` 隔离的硬字符预算，以及默认只读、可选 propose 的 stdio MCP 服务器 `dsh-memento-mcp`。
 
 <!-- automd:compat -->
-> 兼容性：DSH `>=0.4.0-alpha.1 <0.5.0-0` · Node `^24.22.3 || >=26.13.1` · 协议 `Apache-2.0` · 最近核验 `dsh-v0.4.0-alpha.1`（2026-12-24）
+> 兼容性：DSH `>=0.4.0-rc.1 <0.5.0-0` · Node `^24.22.3 || >=26.13.1` · 协议 `Apache-2.0` · 最近核验 `dsh-v0.4.0-rc.1`（2026-12-24）
 <!-- /automd:compat -->
 
 <!-- automd:npm-downloads -->
@@ -29,6 +29,11 @@ dsh plugin --profile web add dsh-memento
 *真实截图（2026-12-13，DSH `dsh-v0.3.0-rc.1` Web UI，1440×900）：Memory 抽屉展示 5 条由 `/memory` 写入的四层条目、预算条与审计尾部；设置页实拍见 [docs/assets/dsh-memento-settings-real.png](docs/assets/dsh-memento-settings-real.png)。*
 
 *社区插件，与 DeepSeek 官方无关。唯一仓库：<https://github.com/PerryLink/dsh-memento>（[Gitee 镜像](https://gitee.com/perrylink/dsh-memento)）。*
+
+
+### 装完后第一句试试
+
+> 使用 dsh-memento 对当前工作区执行一次快速检查并输出结构化摘要。
 
 ## 它是什么
 
@@ -192,13 +197,13 @@ dsh plugin --profile web add dsh-memento
 
 - **无命名与服务冲突**：仅提供 `memory`、`memoryAdapters`、`memoryEmbedding`、`memoryRetrieval` 四个服务键；工具与面板只读路由均带独立前缀且要求鉴权。
 - **审批链礼让**：监听 `approval/request` 严格通过 `next()` 委托，绝不短路其他插件。
-- **静态体检**：已对照 DSH `0.4.0-alpha.1` 验证，`dsh-plugin-doctor` K10–K13 全部 `pass`。
+- **静态体检**：已对照 DSH `0.4.0-rc.1` 验证，`dsh-plugin-doctor` K10–K13 全部 `pass`。
 
 ## 兼容性
 
 | 维度 | 状态 |
 |---|---|
-| Harness | DeepSeek Harness `>=0.4.0-alpha.1 <0.5.0-0`（最近核验 `dsh-v0.4.0-alpha.1`，2026-12-24；详见 [docs/compatibility.md](docs/compatibility.md)） |
+| Harness | DeepSeek Harness `>=0.4.0-rc.1 <0.5.0-0`（最近核验 `dsh-v0.4.0-rc.1`，2026-12-24；详见 [docs/compatibility.md](docs/compatibility.md)） |
 | Node | `^24.22.3 \|\| >=26.13.1`（内置 `node:sqlite`） |
 | 平台 | Windows / macOS / Linux（无原生编译依赖） |
 | 模型 | 任意 |
