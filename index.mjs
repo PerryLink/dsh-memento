@@ -1982,7 +1982,7 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
     const PRE_STEP_CIRCUIT_COOLDOWN_MS = 60_000
     let preStepCircuitUntil = 0
     ctx.on('agent/pre-step', (/** @type {unknown} */ rawPayload, /** @type {() => Promise<any>} */ next) => {
-      if (ctx.fiber?.signal?.aborted) return next()
+      if (/** @type {{signal?: AbortSignal} | undefined} */ (ctx.fiber)?.signal?.aborted) return next()
       if (live.recall.taskAware === true) {
         const payload = /** @type {{agent?: {session?: MemorySessionLike | null} | null, messages?: unknown[]} | null | undefined} */ (rawPayload)
         const session = payload?.agent?.session
@@ -2028,7 +2028,7 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
   // auto-capture：监听会话事件火线，压缩结束后生成记忆提案（只落提案，不写记忆、不调模型）。
   const summaries = new WeakMap()
   ctx.on('session/event', (session, event) => {
-    if (ctx.fiber?.signal?.aborted) return
+    if (/** @type {{signal?: AbortSignal} | undefined} */ (ctx.fiber)?.signal?.aborted) return
     handleSessionEvent(
       store,
       session,
@@ -3096,25 +3096,6 @@ async function recallViaRetriever(service, retriever, query, limit, opts) {
 }
 
 /**
- * 近期会话历史召回（sessionQuery 可选；rc.6 记录形状 = {header:{id}}，事件为元数据记录）。
- * 服务端下推：filterSessions 按 historyScope（workspace=会话 cwd；global=不限工作区）
- * 与 created-at 时间窗收窄候选，再对前 N 个候选做 filterEvents 定位。historyAgents=current
- * 时用 header.agentPreset 做 opt-in 的当前 agent 隔离（投影变化后的精确过滤留给宿主
- * sessionQuery 的未来能力；默认 all 保持跨 agent 历史召回）。
- * @param {import('@deepseek-ai/cordis').Context} ctx - Cordis 上下文（查 sessionQuery）。
- * @param {string} query - 检索词。
- * @param {number} limit - 最多扫描的会话数。
- * @param {number} snippetCap - 每个会话最多展示的片段数。
- * @param {number} snippetChars - 每个片段的最大字符数。
- * @param {AbortSignal} signal - 取消信号。
- * @param {string | undefined} cwd - 当前会话 cwd（服务端 cwd 过滤；缺省不加该过滤器）。
- * @param {number} windowDays - 时间窗（天）；>0 时加 created-at 下界。
- * @param {'workspace'|'global'} [historyScope] - 历史会话是否限当前工作区（默认 workspace）。
- * @param {'all'|'current'} [historyAgents] - 是否只召回当前 agentPreset 的历史（默认 all；按 header 近似）。
- * @param {string} [currentAgentKey] - 当前会话规范化 agent 键（historyAgents=current 用）。
- * @returns {Promise<{available: boolean, sessions: Array<{sessionId: string, matches: number, snippets: string[]}>, error?: string}>}。
- */
-/**
  * DSH 0.4.0-rc.1 原生 sessionSearch 全文检索服务适配（覆盖标题、正文、思考块与工具调用）。
  * @param {import('@deepseek-ai/cordis').Context} ctx
  * @param {string} query
@@ -3168,6 +3149,25 @@ async function recallViaSessionSearch(ctx, query, limit, snippetCap, snippetChar
   }
 }
 
+/**
+ * 近期会话历史召回（sessionQuery 可选；rc.6 记录形状 = {header:{id}}，事件为元数据记录）。
+ * 服务端下推：filterSessions 按 historyScope（workspace=会话 cwd；global=不限工作区）
+ * 与 created-at 时间窗收窄候选，再对前 N 个候选做 filterEvents 定位。historyAgents=current
+ * 时用 header.agentPreset 做 opt-in 的当前 agent 隔离（投影变化后的精确过滤留给宿主
+ * sessionQuery 的未来能力；默认 all 保持跨 agent 历史召回）。
+ * @param {import('@deepseek-ai/cordis').Context} ctx - Cordis 上下文（查 sessionQuery）。
+ * @param {string} query - 检索词。
+ * @param {number} limit - 最多扫描的会话数。
+ * @param {number} snippetCap - 每个会话最多展示的片段数。
+ * @param {number} snippetChars - 每个片段的最大字符数。
+ * @param {AbortSignal} signal - 取消信号。
+ * @param {string | undefined} cwd - 当前会话 cwd（服务端 cwd 过滤；缺省不加该过滤器）。
+ * @param {number} windowDays - 时间窗（天）；>0 时加 created-at 下界。
+ * @param {'workspace'|'global'} [historyScope] - 历史会话是否限当前工作区（默认 workspace）。
+ * @param {'all'|'current'} [historyAgents] - 是否只召回当前 agentPreset 的历史（默认 all；按 header 近似）。
+ * @param {string} [currentAgentKey] - 当前会话规范化 agent 键（historyAgents=current 用）。
+ * @returns {Promise<{available: boolean, sessions: Array<{sessionId: string, matches: number, snippets: string[]}>, error?: string}>}。
+ */
 async function recallHistory(ctx, query, limit, snippetCap, snippetChars, signal, cwd, windowDays, historyScope = 'workspace', historyAgents = 'all', currentAgentKey = '') {
   const sessionQuery = ctx.get('sessionQuery')
   if (sessionQuery === undefined || sessionQuery === null) {
