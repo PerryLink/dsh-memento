@@ -10,8 +10,7 @@ name: Compat
 #      is exactly how a missing injected service surfaces.
 #   3. uninstall: the profile install must be fully reversible.
 # The profile job runs a matrix over the supported host lines we release-test:
-# the 0.2.x minimum line (0.2.2-rc.5, still inside engines.dsh) and the current
-# 0.3.0 release candidate (0.3.0-rc.3).
+# the 0.3.0-rc.4 floor (still inside engines.dsh) and the current 0.4.0-rc.1 line.
 # Platform guard: every assertion here is platform-neutral. Platform-specific
 # behavior (Windows/macOS-only rows) is never asserted on this Linux runner.
 on:
@@ -33,7 +32,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
-          cache: npm
+          cache: pnpm
       - name: Pack
         run: pnpm pack --pack-destination "$RUNNER_TEMP"
       - name: Bare install + import smoke
@@ -50,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dsh: ['0.2.2-rc.5', '0.3.0-rc.3', '0.3.0-rc.4']
+        dsh: ['0.3.0-rc.4', '0.4.0-rc.1']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -61,7 +60,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
-          cache: npm
+          cache: pnpm
       - name: Pack
         run: pnpm pack --pack-destination "$RUNNER_TEMP"
       - name: Install dsh CLI

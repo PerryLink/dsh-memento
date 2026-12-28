@@ -21,13 +21,16 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: 11.7.0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
-          cache: npm
+          cache: pnpm
           # 不加 registry-url：它会写 //registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}，
           # secret 退役后那行就成了空 Bearer，注册表对 PUT 回 404，npm 便不会走 OIDC 交换。
-      - run: npm ci --legacy-peer-deps
+      - run: pnpm install --frozen-lockfile
       - run: npm test
       - run: npm run typecheck
       - run: npm run check:coverage
