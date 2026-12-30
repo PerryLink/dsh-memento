@@ -11,7 +11,7 @@
 面向 DeepSeek Harness 的类型安全 `ctx.memory` 能力接缝与本地 SQLite 提供方（`node:sqlite`、WAL、`0600`，默认 `$DSH_HOME/dsh-memento/memory.db`）：内置 `memory` / `memory_recall` 工具、冻结快照系统提示注入、两轨 × 两层 × 按 `agentPreset` 隔离的硬字符预算，以及默认只读、可选 propose 的 stdio MCP 服务器 `dsh-memento-mcp`。
 
 <!-- automd:compat -->
-> 兼容性：DSH `>=0.4.0-rc.1 <0.5.0-0` · Node `^24.22.3 || >=26.13.1` · 协议 `Apache-2.0` · 最近核验 `dsh-v0.4.0-rc.1`（2026-12-24）
+> 兼容性：DSH `>=0.4.0-rc.1 <0.5.0-0`（已对齐 `0.4.1-alpha.1` PTC 默认模式：只读 `memory_recall` 标注 `isConcurrencySafe`）· Node `^24.22.3 || >=26.13.1` · 协议 `Apache-2.0` · 最近核验 `dsh-v0.4.1-alpha.1`（2026-12-29）
 <!-- /automd:compat -->
 
 <!-- automd:npm-downloads -->
@@ -33,7 +33,7 @@ dsh plugin --profile web add dsh-memento
 
 ### 装完后第一句试试
 
-> 使用 dsh-memento 对当前工作区执行一次快速检查并输出结构化摘要。
+> 输入 `/memory budgets` 查看四层记忆字符预算，或调用 `memory_recall` 检索近期会话中的关键架构约定。
 
 ## 它是什么
 

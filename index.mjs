@@ -994,6 +994,7 @@ export function makeMemoryTool(service, language = 'en', ctx = undefined) {
       },
       render: renderMemoryResult,
     },
+    isConcurrencySafe: (/** @type {{action?: string}} */ args) => args?.action === 'query',
     execute: /** @type {(args: any, exec: any) => Promise<any>} */ (async (args, exec) => {
       exec.signal.throwIfAborted()
       const write = {
@@ -1422,6 +1423,7 @@ function plainLiveConfig(config) {
  * @param {object} config - 插件配置（cordis loader 已套 schema 默认值）。
  */
 export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
+  if (ctx?.fiber?.isDisposed || ctx?.fiber?.signal?.aborted) return
   const readLive = () => resolveComposed(plainLiveConfig(config))
   const resolved = readLive()
   if (resolved.enabled === false) return
@@ -1580,9 +1582,13 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
   // volatile-only 提交不重挂 fiber：Loader 把新值提交进 Config 的实时引用并发本事件
   // （`@deepseek-ai/cordis-plugin-loader` 只作类型面引用，import type 运行期擦除）。
   // 启动期字段的副作用（重开 store / 换检索器 / 留痕）只能在这里对账——见 onChange。
-  ctx.on('loader/volatile-update', onChange)
+  ctx.on('loader/volatile-update', () => {
+    if (ctx?.fiber?.isDisposed || ctx?.fiber?.signal?.aborted) return
+    return onChange()
+  })
 
   ctx.inject(['settings'], (sctx) => {
+    if (ctx?.fiber?.isDisposed || ctx?.fiber?.signal?.aborted || sctx?.fiber?.isDisposed || sctx?.fiber?.signal?.aborted) return
     const settings = /** @type {SettingsServiceLike | undefined} */ (sctx.get('settings'))
     // 0.1.7-alpha 线：注册面不存在，namespace = profile entry id，插件只剩「本实例
     // 自带设置页」这一条策略（auto:false = 不要生成表单，设置面在 settings.section
@@ -1761,6 +1767,8 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
     * @param {() => Promise<ApprovalOutcome>} next - waterfall 续链。
     * @returns {Promise<ApprovalOutcome>} 本次裁决结果。
     */ async function answerer(req, next) {
+    const answererFiber = /** @type {{isDisposed?: boolean, signal?: AbortSignal} | undefined} */ (ctx?.fiber)
+    if (answererFiber?.isDisposed || answererFiber?.signal?.aborted) return next()
     if (!isMemoryWriteRequest(req)) return next()
     const parsed = parseWriteReason(/** @type {string} */ (/** @type {{reason: string}} */ (req).reason))
     // 无法解析的本插件请求按失败封闭处理：auto 不跳过审批，off 仍然拒绝。
@@ -1774,7 +1782,12 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
     return /** @type {ApprovalOutcome} */ (await applyWritePolicy(policy, req, next))
   }, { prepend: true })
 
-  ctx.tools.register(/** @type {import('@deepseek-ai/dsh-tools').ToolDefinition} */ (makeMemoryTool(service, resolved.language, ctx)))
+  const registerMemoryTool = () => ctx.tools.register(/** @type {import('@deepseek-ai/dsh-tools').ToolDefinition} */ (makeMemoryTool(service, resolved.language, ctx)))
+  if (typeof ctx.effect === 'function') {
+    ctx.effect(registerMemoryTool, 'dsh-memento: memory tool')
+  } else {
+    registerMemoryTool()
+  }
 
   // 快照投递：默认沿用 systemPrompt 段 + 每会话冻结（前缀缓存稳定）；0.3.0 可选择
   // runtime context（systemPrompt.context），或 live 刷新。提供者必须同步；SQLite 同步读满足。
@@ -1982,7 +1995,8 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
     const PRE_STEP_CIRCUIT_COOLDOWN_MS = 60_000
     let preStepCircuitUntil = 0
     ctx.on('agent/pre-step', (/** @type {unknown} */ rawPayload, /** @type {() => Promise<any>} */ next) => {
-      if (/** @type {{signal?: AbortSignal} | undefined} */ (ctx.fiber)?.signal?.aborted) return next()
+      const fiber = /** @type {{isDisposed?: boolean, signal?: AbortSignal} | undefined} */ (ctx.fiber)
+      if (fiber?.isDisposed || fiber?.signal?.aborted) return next()
       if (live.recall.taskAware === true) {
         const payload = /** @type {{agent?: {session?: MemorySessionLike | null} | null, messages?: unknown[]} | null | undefined} */ (rawPayload)
         const session = payload?.agent?.session
@@ -2022,13 +2036,19 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
   // V2 观察面：/memory 命令（用户触发）、memory_recall 工具、面板 JSON 路由。
   // commands/webServer 为可选服务，缺失（headless）自动跳过。
   registerCommands(ctx, service)
-  ctx.tools.register(/** @type {import('@deepseek-ai/dsh-tools').ToolDefinition} */ (makeMemoryRecallTool(service, ctx, live)))
+  const registerRecallTool = () => ctx.tools.register(/** @type {import('@deepseek-ai/dsh-tools').ToolDefinition} */ (makeMemoryRecallTool(service, ctx, live)))
+  if (typeof ctx.effect === 'function') {
+    ctx.effect(registerRecallTool, 'dsh-memento: memory_recall tool')
+  } else {
+    registerRecallTool()
+  }
   registerWebRoutes(ctx, service, live)
 
   // auto-capture：监听会话事件火线，压缩结束后生成记忆提案（只落提案，不写记忆、不调模型）。
   const summaries = new WeakMap()
   ctx.on('session/event', (session, event) => {
-    if (/** @type {{signal?: AbortSignal} | undefined} */ (ctx.fiber)?.signal?.aborted) return
+    const fiber = /** @type {{isDisposed?: boolean, signal?: AbortSignal} | undefined} */ (ctx.fiber)
+    if (fiber?.isDisposed || fiber?.signal?.aborted) return
     handleSessionEvent(
       store,
       session,
@@ -2440,11 +2460,11 @@ const COMMAND_TEXT = /** @type {{en: CommandTextBundle, zh: CommandTextBundle}} 
 /** 命令注册描述与输入提示（双语）。 */
 const COMMAND_DESCRIPTION = /** @type {{en: {description: string, hint: string}, zh: {description: string, hint: string}}} */ ({
   en: {
-    description: 'View/manage dsh-memento memory: list | query <word> | add [--track=user|agent] [--scope=user-global|workspace] <text> | remove <substring> | consolidate <substring...> => <new text> | proposals [approve|dismiss <id>|capture <text>] | budgets | curate | audit | adapters | export [--adapter=<id>] | import [--adapter=<id>] <path>',
+    description: 'View/manage dsh-memento memory: list | query <word> | add [--track=user|agent] [--scope=user-global|workspace] <text> | remove <substring> | consolidate <substring...> => <new text> | proposals…',
     hint: 'list | query <word> | add <text> | remove <substring> | consolidate <substring...> => <new text> | proposals [approve|dismiss <id>|capture <text>] | budgets | curate | audit | adapters | export [--adapter=<id>] | import [--adapter=<id>] <path>',
   },
   zh: {
-    description: '查看/管理 dsh-memento 记忆：list | query <词> | add [--track=user|agent] [--scope=user-global|workspace] <文本> | remove <唯一子串> | consolidate <唯一子串...> => <新文本> | proposals [approve|dismiss <id>|capture <text>] | budgets | curate | audit | adapters | export [--adapter=<id>] | import [--adapter=<id>] <路径>',
+    description: '查看/管理 dsh-memento 记忆：list | query <词> | add [--track=user|agent] [--scope=user-global|workspace] <文本> | remove <唯一子串> | consolidate <唯一子串...> => <新文本> | proposals [approve|dismiss <id>|capture…',
     hint: 'list | query <词> | add <文本> | remove <唯一子串> | consolidate <唯一子串...> => <新文本> | proposals [approve|dismiss <id>|capture <text>] | budgets | curate | audit | adapters | export [--adapter=<id>] | import [--adapter=<id>] <路径>',
   },
 })
@@ -2458,6 +2478,7 @@ const COMMAND_DESCRIPTION = /** @type {{en: {description: string, hint: string},
  */
 export function registerCommands(ctx, service) {
   ctx.inject(['commands'], (/** @type {import('@deepseek-ai/cordis').Context} */ sctx) => {
+    if (ctx?.fiber?.isDisposed || ctx?.fiber?.signal?.aborted || sctx?.fiber?.isDisposed || sctx?.fiber?.signal?.aborted) return
     const commands = /** @type {{register?: (def: object) => (() => void) | undefined} | null | undefined} */ (sctx.get('commands'))
     if (typeof commands?.register !== 'function') return
     const meta = COMMAND_DESCRIPTION[service.language] ?? COMMAND_DESCRIPTION.en
@@ -3022,6 +3043,7 @@ export function makeMemoryRecallTool(service, ctx, live) {
       },
       render: (/** @type {{includeId?: boolean}} */ args, /** @type {RecallToolValue} */ value) => renderMemoryRecallResult(args, value, live.language),
     },
+    isConcurrencySafe: () => true,
     execute: /** @type {(args: any, exec: any) => Promise<any>} */ (async (args, exec) => {
       exec.signal.throwIfAborted()
       const sessionId = /** @type {string | undefined} */ (exec.agent?.session?.id)
@@ -3033,10 +3055,7 @@ export function makeMemoryRecallTool(service, ctx, live) {
         ? service.query({ text: args.query, limit }, { sessionId, session, agentKey, workspaceKey })
         : await recallViaRetriever(service, retriever, args.query, limit, { sessionId, session, agentKey, workspaceKey })
       const fiberSignal = /** @type {{signal?: AbortSignal} | undefined} */ (ctx.fiber)?.signal
-      const recallSignal = fiberSignal && typeof AbortSignal.any === 'function'
-        ? AbortSignal.any([exec.signal, fiberSignal])
-        : exec.signal
-      const history = await recallHistory(
+      const runRecall = (recallSignal) => recallHistory(
         ctx,
         args.query,
         args.historyLimit ?? live.recall.historyLimitDefault,
@@ -3049,6 +3068,26 @@ export function makeMemoryRecallTool(service, ctx, live) {
         live.recall.historyAgents,
         agentKey,
       )
+      let history
+      if (fiberSignal && fiberSignal !== exec.signal) {
+        if (fiberSignal.aborted) {
+          history = await runRecall(fiberSignal)
+        } else {
+          const controller = new AbortController()
+          const onExecAbort = () => controller.abort(exec.signal.reason)
+          const onFiberAbort = () => controller.abort(fiberSignal.reason)
+          exec.signal.addEventListener('abort', onExecAbort, { once: true })
+          fiberSignal.addEventListener('abort', onFiberAbort, { once: true })
+          try {
+            history = await runRecall(controller.signal)
+          } finally {
+            exec.signal.removeEventListener('abort', onExecAbort)
+            fiberSignal.removeEventListener('abort', onFiberAbort)
+          }
+        }
+      } else {
+        history = await runRecall(exec.signal)
+      }
       return {
         ok: true,
         memory: {
@@ -3108,12 +3147,14 @@ async function recallViaRetriever(service, retriever, query, limit, opts) {
  * @returns {Promise<{available: boolean, sessions: Array<{sessionId: string, matches: number, snippets: string[]}>} | null>}
  */
 async function recallViaSessionSearch(ctx, query, limit, snippetCap, snippetChars, signal, cwd, historyScope) {
+  if (signal?.aborted) return null
   const sessionSearch = /** @type {{search?: (req: Record<string, unknown>, opts?: {signal?: AbortSignal}) => Promise<unknown>} | null | undefined} */ (ctx.get('sessionSearch'))
   if (!sessionSearch || typeof sessionSearch.search !== 'function') return null
+  const boundedLimit = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 50) : 20
   try {
     const raw = await sessionSearch.search({
-      query,
-      limit,
+      query: String(query ?? '').slice(0, 512),
+      limit: boundedLimit,
       ...(historyScope !== 'global' && typeof cwd === 'string' && cwd.length > 0 ? { cwd } : {}),
     }, { signal })
     const items = Array.isArray(raw)
@@ -3279,6 +3320,7 @@ export function renderMemoryRecallResult(/** @type {{includeId?: boolean}} */ ar
  */
 export function registerWebRoutes(ctx, service, options) {
   ctx.inject(['webServer'], (/** @type {import('@deepseek-ai/cordis').Context} */ sctx) => {
+    if (ctx?.fiber?.isDisposed || ctx?.fiber?.signal?.aborted || sctx?.fiber?.isDisposed || sctx?.fiber?.signal?.aborted) return
     const webServer = /** @type {{register?: (route: object) => (() => void) | undefined} | null | undefined} */ (sctx.get('webServer'))
     if (typeof webServer?.register !== 'function') return
     // webServer.register 返回的 disposer 是唯一注销途径（重复 exact 路由会抛
