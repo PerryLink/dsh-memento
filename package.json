@@ -76,6 +76,24 @@
     "url": "https://github.com/PerryLink/dsh-memento/issues"
   },
   "dsh": {
+      "dataDirsVersion": 3,
+      "dataDirs": [
+        {
+          "id": "dsh-memento-store",
+          "root": "dshHome",
+          "path": "dsh-memento",
+          "role": "config",
+          "consistency": "sqlite-wal",
+          "label": {
+            "zh": "Memento 记忆库",
+            "en": "Memento memory store"
+          },
+          "exclude": [
+            "*.lock",
+            "*.tmp"
+          ]
+        }
+      ],
     "manifestVersion": 1,
     "bundle": {
       "patch": "./cordis.patch.yml"
