@@ -37,7 +37,7 @@ dsh plugin --profile web add dsh-memento
 
 ## 它是什么
 
-`dsh-memento` 为 DeepSeek Harness 提供**有界、可审计、可移植、需权限**的本地记忆能力接缝：`user` / `agent` 两条轨道 × `user-global` / `workspace` 两个层级 × 按 `agentPreset` 隔离，每轨每层均设硬字符预算。0.6.x 线支持 `snapshotRefresh`（`frozen` / `live` / `delta`）、`recall.taskAware` 任务感知召回、提案总线 `ctx.memory.propose()`、`sharedUserGlobals`、可选 JSON 后端（`storageBackend: 'json'`）与 `shell.overlay` 抽屉面板。设计吸收了 [Claude Code `CLAUDE.md`](https://code.claude.com/docs/en/memory) 的分层透明性、[Codex `AGENTS.md`](https://developers.openai.com/codex/cli/agents-md) 的目录作用域自动注入与 Hermes `memory.md` 的服务内审批门教训。
+`dsh-memento` 为 DeepSeek Harness 提供**有界、可审计、可移植、需权限**的本地记忆能力接缝：`user` / `agent` 两条轨道 × `user-global` / `workspace` 两个层级 × 按 `agentPreset` 隔离，每轨每层均设硬字符预算。0.6.x 线支持 `snapshotRefresh`（`frozen` / `live` / `delta`）、`recall.taskAware` 任务感知召回、提案总线 `ctx.memory.propose()`、`sharedUserGlobals`、可选 JSON 后端（`storageBackend: 'json'`）与 `shell.overlay` 抽屉面板；0.7.0 起新增零 DSH 依赖的 `BatchImportApprovalWindow`（`lib/batch-import.mjs`）以支持有界单次审批批量导入。设计吸收了 [Claude Code `CLAUDE.md`](https://code.claude.com/docs/en/memory) 的分层透明性、[Codex `AGENTS.md`](https://developers.openai.com/codex/cli/agents-md) 的目录作用域自动注入与 Hermes `memory.md` 的服务内审批门教训。
 
 ![dsh-memento 结构图：会话 S1 写入经预算预检与服务内审批门落盘 memory.db，下一次会话首次 assemble 同步注入冻结快照，MCP 入口默认只读](docs/assets/dsh-memento-flow-v5-light.svg)
 
