@@ -188,7 +188,8 @@
     "@deepseek-ai/dsh-app-boot": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-fs": "0.4.0-alpha.1",
     "@deepseek-ai/dsh-session-persistence": "0.4.0-alpha.1",
-    "@deepseek-ai/dsh-session-projection-cache": "0.4.0-alpha.1"
+    "@deepseek-ai/dsh-session-projection-cache": "0.4.0-alpha.1",
+    "@perrylink/dsh-core": "^0.1.0"
   },
   "scripts": {
     "check": "pnpm run lint && pnpm run check:version && pnpm run typecheck && pnpm test && pnpm run check:readmes && pnpm run verify:self-contained && pnpm run check:lockfile && npm run typecheck:ci && npm run check:client && npm run check:coverage && npm run verify:artifacts",
