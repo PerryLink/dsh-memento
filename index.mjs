@@ -14,6 +14,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import Schema from '@deepseek-ai/schemastery'
 import { KNOWN_SESSION_EVENT_TYPES } from '@deepseek-ai/dsh-session'
 import * as dshSettings from '@deepseek-ai/dsh-settings'
+import { isFiberLive, registerSafeEffect } from '@perrylink/dsh-core/runtime/lifecycle'
 import { readFileSync } from 'node:fs'
 import {
   TOOL_NAME,
@@ -1423,7 +1424,7 @@ function plainLiveConfig(config) {
  * @param {object} config - 插件配置（cordis loader 已套 schema 默认值）。
  */
 export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
-  if (ctx?.fiber?.isDisposed || ctx?.fiber?.signal?.aborted) return
+  if (!isFiberLive(ctx)) return
   const readLive = () => resolveComposed(plainLiveConfig(config))
   const resolved = readLive()
   if (resolved.enabled === false) return
@@ -1583,19 +1584,19 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
   // （`@deepseek-ai/cordis-plugin-loader` 只作类型面引用，import type 运行期擦除）。
   // 启动期字段的副作用（重开 store / 换检索器 / 留痕）只能在这里对账——见 onChange。
   ctx.on('loader/volatile-update', () => {
-    if (ctx?.fiber?.isDisposed || ctx?.fiber?.signal?.aborted) return
+    if (!isFiberLive(ctx)) return
     return onChange()
   })
 
   ctx.inject(['settings'], (sctx) => {
-    if (ctx?.fiber?.isDisposed || ctx?.fiber?.signal?.aborted || sctx?.fiber?.isDisposed || sctx?.fiber?.signal?.aborted) return
+    if (!isFiberLive(ctx) || !isFiberLive(sctx)) return
     const settings = /** @type {SettingsServiceLike | undefined} */ (sctx.get('settings'))
     // 0.1.7-alpha 线：注册面不存在，namespace = profile entry id，插件只剩「本实例
     // 自带设置页」这一条策略（auto:false = 不要生成表单，设置面在 settings.section
     // 的自定义卡片上）。策略必须挂在 effect 上持有 disposer：configure 对同一 fiber
     // 重复调用会抛（服务被替换/回调重跑都会撞），disposer 先跑才谈得上重注册。
     if (typeof settings?.configure === 'function') {
-      sctx.effect(() => /** @type {SettingsServiceLike} */ (settings).configure({ auto: false }, ctx.fiber), 'dsh-memento: settings presentation')
+      registerSafeEffect(sctx, () => /** @type {SettingsServiceLike} */ (settings).configure({ auto: false }, ctx.fiber), 'dsh-memento: settings presentation')
       return
     }
     // 旧线（0.1.2-rc.1 / 0.1.5-alpha.1 / 0.1.6-0）：installSection 是那些宿主上唯一的
@@ -1767,8 +1768,7 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
     * @param {() => Promise<ApprovalOutcome>} next - waterfall 续链。
     * @returns {Promise<ApprovalOutcome>} 本次裁决结果。
     */ async function answerer(req, next) {
-    const answererFiber = /** @type {{isDisposed?: boolean, signal?: AbortSignal} | undefined} */ (ctx?.fiber)
-    if (answererFiber?.isDisposed || answererFiber?.signal?.aborted) return next()
+    if (!isFiberLive(ctx)) return next()
     if (!isMemoryWriteRequest(req)) return next()
     const parsed = parseWriteReason(/** @type {string} */ (/** @type {{reason: string}} */ (req).reason))
     // 无法解析的本插件请求按失败封闭处理：auto 不跳过审批，off 仍然拒绝。
@@ -1995,8 +1995,7 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
     const PRE_STEP_CIRCUIT_COOLDOWN_MS = 60_000
     let preStepCircuitUntil = 0
     ctx.on('agent/pre-step', (/** @type {unknown} */ rawPayload, /** @type {() => Promise<any>} */ next) => {
-      const fiber = /** @type {{isDisposed?: boolean, signal?: AbortSignal} | undefined} */ (ctx.fiber)
-      if (fiber?.isDisposed || fiber?.signal?.aborted) return next()
+      if (!isFiberLive(ctx)) return next()
       if (live.recall.taskAware === true) {
         const payload = /** @type {{agent?: {session?: MemorySessionLike | null} | null, messages?: unknown[]} | null | undefined} */ (rawPayload)
         const session = payload?.agent?.session
@@ -2047,8 +2046,7 @@ export function apply(ctx, /** @type {PluginConfig} */ config = {}) {
   // auto-capture：监听会话事件火线，压缩结束后生成记忆提案（只落提案，不写记忆、不调模型）。
   const summaries = new WeakMap()
   ctx.on('session/event', (session, event) => {
-    const fiber = /** @type {{isDisposed?: boolean, signal?: AbortSignal} | undefined} */ (ctx.fiber)
-    if (fiber?.isDisposed || fiber?.signal?.aborted) return
+    if (!isFiberLive(ctx)) return
     handleSessionEvent(
       store,
       session,
@@ -2478,7 +2476,7 @@ const COMMAND_DESCRIPTION = /** @type {{en: {description: string, hint: string},
  */
 export function registerCommands(ctx, service) {
   ctx.inject(['commands'], (/** @type {import('@deepseek-ai/cordis').Context} */ sctx) => {
-    if (ctx?.fiber?.isDisposed || ctx?.fiber?.signal?.aborted || sctx?.fiber?.isDisposed || sctx?.fiber?.signal?.aborted) return
+    if (!isFiberLive(ctx) || !isFiberLive(sctx)) return
     const commands = /** @type {{register?: (def: object) => (() => void) | undefined} | null | undefined} */ (sctx.get('commands'))
     if (typeof commands?.register !== 'function') return
     const meta = COMMAND_DESCRIPTION[service.language] ?? COMMAND_DESCRIPTION.en
@@ -3055,7 +3053,7 @@ export function makeMemoryRecallTool(service, ctx, live) {
         ? service.query({ text: args.query, limit }, { sessionId, session, agentKey, workspaceKey })
         : await recallViaRetriever(service, retriever, args.query, limit, { sessionId, session, agentKey, workspaceKey })
       const fiberSignal = /** @type {{signal?: AbortSignal} | undefined} */ (ctx.fiber)?.signal
-      const runRecall = (recallSignal) => recallHistory(
+      const runRecall = (/** @type {AbortSignal} */ recallSignal) => recallHistory(
         ctx,
         args.query,
         args.historyLimit ?? live.recall.historyLimitDefault,
@@ -3320,7 +3318,7 @@ export function renderMemoryRecallResult(/** @type {{includeId?: boolean}} */ ar
  */
 export function registerWebRoutes(ctx, service, options) {
   ctx.inject(['webServer'], (/** @type {import('@deepseek-ai/cordis').Context} */ sctx) => {
-    if (ctx?.fiber?.isDisposed || ctx?.fiber?.signal?.aborted || sctx?.fiber?.isDisposed || sctx?.fiber?.signal?.aborted) return
+    if (!isFiberLive(ctx) || !isFiberLive(sctx)) return
     const webServer = /** @type {{register?: (route: object) => (() => void) | undefined} | null | undefined} */ (sctx.get('webServer'))
     if (typeof webServer?.register !== 'function') return
     // webServer.register 返回的 disposer 是唯一注销途径（重复 exact 路由会抛
