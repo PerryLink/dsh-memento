@@ -134,6 +134,8 @@ export interface MemoryWriteContext {
   signal?: AbortSignal
   /** 可选自定义审批传输（turn 外命令路径注入；payload 携带完整写载荷）。 */
   gate?: (payload: { action: string; track: string; scope: string; text: string; count?: number }, write: MemoryWriteContext) => Promise<string>
+  /** 可选批量导入审批窗口（BatchImportApprovalWindow）；seed 路径复用来跟踪额度与关闭状态。 */
+  window?: unknown
 }
 
 /** query 结果。 */

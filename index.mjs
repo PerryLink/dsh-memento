@@ -15,7 +15,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { KNOWN_SESSION_EVENT_TYPES } from '@deepseek-ai/dsh-session'
 import * as dshSettings from '@deepseek-ai/dsh-settings'
 import { isFiberLive, registerSafeEffect } from '@perrylink/dsh-core/runtime/lifecycle'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import {
   TOOL_NAME,
   DEFAULT_SOURCE,
@@ -676,13 +676,11 @@ export class MemoryService extends MemoryProtocolCore {
       }
     }
     const result = await super.seed(normalized, write)
-    if (batchWindow !== null) {
+    if (batchWindow !== null && !(windowOpt instanceof BatchImportApprovalWindow)) {
       for (const entry of result.entries) {
         batchWindow.consumeSlot(entry.id)
       }
-      if (!(windowOpt instanceof BatchImportApprovalWindow)) {
-        batchWindow.close()
-      }
+      batchWindow.close()
     }
     this.#notifyChange({ action: 'seed', entries: result.entries, sessionId: sessionIdOf(write) })
     return result
@@ -1224,7 +1222,21 @@ export function renderMemoryResult(/** @type {{includeId?: boolean}} */ args, /*
  */
 function openStoreForConfig(dbPath, backend, options) {
   const resolved = resolveDbPath(dbPath, process.env.DSH_HOME, backend)
-  return backend === 'json' ? /** @type {StoreHandle} */ (openJsonMemoryStore(resolved, options)) : openMemoryStore(resolved, options)
+  if (backend === 'json') {
+    return /** @type {StoreHandle} */ (openJsonMemoryStore(resolved, options))
+  }
+  if (resolved !== ':memory:' && existsSync(resolved) && statSync(resolved).isDirectory()) {
+    return /** @type {StoreHandle} */ (openJsonMemoryStore(`${resolved}.json`, options))
+  }
+  try {
+    return openMemoryStore(resolved, options)
+  } catch (error) {
+    const code = error && typeof error === 'object' ? /** @type {{ code?: string }} */ (error).code : ''
+    if (code === 'ERR_UNKNOWN_BUILTIN_MODULE') {
+      return /** @type {StoreHandle} */ (openJsonMemoryStore(`${resolved}.json`, options))
+    }
+    throw error
+  }
 }
 
 /**
@@ -2732,7 +2744,11 @@ async function runMemoryCommand(ctx, service, invocation) {
         if (parsed.adapterId === undefined) return { kind: 'error', text: text.adapterBadFlag }
         const registry = adapterRegistryOf(ctx)
         if (registry === null) return { kind: 'error', text: text.adapterServiceMissing }
-        const payload = registry.export(parsed.adapterId, service.store.listEntries())
+        const redactedEntries = service.store.listEntries().map((/** @type {MemoryEntry} */ entry) => ({
+          ...entry,
+          text: redactSensitiveText(entry.text),
+        }))
+        const payload = registry.export(parsed.adapterId, redactedEntries)
         return { kind: 'success', text: typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2) }
       }
       if (rest.length > 0) return { kind: 'error', text: text.exportUsage }
