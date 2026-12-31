@@ -40,7 +40,7 @@ import {
   AdapterPayloadError,
 } from './lib/errors.mjs'
 import { validateBudgets, budgetReport, budgetLimits, checkBudget } from './lib/budget.mjs'
-import { buildWriteReason, isMemoryWriteRequest, applyWritePolicy, decideUnattendedWrite, normalizeWritePolicy, resolveWritePolicy, validateWritePolicies, parseWriteReason } from './lib/gate.mjs'
+import { buildWriteReason, redactSensitiveText, isMemoryWriteRequest, applyWritePolicy, decideUnattendedWrite, normalizeWritePolicy, resolveWritePolicy, validateWritePolicies, parseWriteReason } from './lib/gate.mjs'
 import { inspectMemoryText } from './lib/inspect.mjs'
 import { MemoryProtocolCore, PROTOCOL_ID, PROTOCOL_VERSION, PROTOCOL_URI, normalizeTags, validateMemoryEntry, validateExportEnvelope, validateAuditRow, MAX_TAGS_PER_ENTRY, MAX_TAG_LENGTH } from './lib/protocol.mjs'
 import { MemoryAdapterRegistry } from './lib/registry.mjs'
@@ -2718,7 +2718,7 @@ async function runMemoryCommand(ctx, service, invocation) {
           scope: entry.scope,
           workspaceKey: entry.workspaceKey,
           agentKey: entry.agentKey,
-          text: entry.text,
+          text: redactSensitiveText(entry.text),
           source: entry.source,
           tags: entry.tags,
           version: entry.version,
