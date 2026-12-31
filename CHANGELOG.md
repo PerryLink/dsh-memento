@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-31
+
+- Docs: standardize 11-language READMEs with version-sync lines and upgrade `scripts/verify-readmes.mjs` to 11 languages with JSDoc annotations for checkJs.
+- Packaging: remove the conflicting `network:egress` permission, add `0.4.1-alpha.1` compatibility, and align `pnpm run check`.
+
 ## [0.7.0] - 2026-12-31
 
 - Feature: add zero-DSH-dependency `BatchImportApprovalWindow` (`lib/batch-import.mjs`) for bounded single-approval batch memory imports.

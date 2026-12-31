@@ -4,7 +4,7 @@
 
 **DeepSeek Harness के लिए सीमित, स्तरीकृत, अनुमोदन-नियंत्रित और ऑडिटेबल क्रॉस-सेशन लोकल मेमोरी सीम (`ctx.memory` + SQLite/JSON + MCP)**
 
-वर्तमान संस्करण `v0.7.0` · `DSH >=0.3.0-rc.4 <0.5.0-0` · `Node ^24.22.3 || >=26.13.1` · `SQLite / JSON` · `Apache-2.0`
+वर्तमान संस्करण `v0.7.1` · `DSH >=0.3.0-rc.4 <0.5.0-0` · `Node ^24.22.3 || >=26.13.1` · `SQLite / JSON` · `Apache-2.0`
 
 [简体中文](README.md) · [English](README-en.md) · [繁體中文](README-zh-TW.md) · [日本語](README-ja.md) · [한국어](README-ko.md) · **हिन्दी** · [Español](README-es.md) · [Português](README-pt.md) · [Français](README-fr.md) · [Deutsch](README-de.md) · [Русский](README-ru.md)
 
