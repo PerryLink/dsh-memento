@@ -41,10 +41,7 @@
     "client",
     "cordis.patch.yml",
     "README.md",
-    "README-en.md",
-    "README-es.md",
-    "README-pt.md",
-    "README-hi.md",
+    "README-*.md",
     "ARCHITECTURE.md",
     "CHANGELOG.md",
     "LICENSE",
@@ -86,8 +83,7 @@
     "capabilities": [
       "tools:register",
       "system-prompt:write",
-      "sessions:write",
-      "network:egress"
+      "sessions:write"
     ],
     "labels": [
       "prompt-modification"
@@ -137,7 +133,8 @@
         "0.3.0-rc.2",
         "0.3.0-rc.3",
         "0.3.0-rc.4",
-        "0.4.0-alpha.1"
+        "0.4.0-alpha.1",
+        "0.4.1-alpha.1"
       ]
     },
     "capability": {
@@ -193,7 +190,7 @@
     "@deepseek-ai/dsh-session-projection-cache": "0.4.0-alpha.1"
   },
   "scripts": {
-    "check": "pnpm run lint && pnpm run check:version && pnpm run typecheck && pnpm test && pnpm run check:readmes && pnpm run verify:self-contained && pnpm run check:lockfile && npm run typecheck:ci && npm run check:client && npm run check:coverage && npm run verify:artifacts",
+    "check": "pnpm run lint && pnpm run check:version && pnpm run typecheck && pnpm test && pnpm run check:readmes && pnpm run verify:self-contained && pnpm run check:lockfile && pnpm run typecheck:ci && pnpm run check:client && pnpm run check:coverage && pnpm run verify:artifacts",
     "test": "node --test \"test/*.test.mjs\"",
     "coverage": "node --test --experimental-test-coverage \"test/*.test.mjs\"",
     "lint": "oxlint",
