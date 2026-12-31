@@ -46,6 +46,7 @@ import { MemoryProtocolCore, PROTOCOL_ID, PROTOCOL_VERSION, PROTOCOL_URI, normal
 import { MemoryAdapterRegistry } from './lib/registry.mjs'
 import { REFERENCE_ADAPTERS } from './lib/adapters.mjs'
 import { renderSnapshot, renderSnapshotDelta, visibleEntries, visibleProposals } from './lib/snapshot.mjs'
+import { BatchImportApprovalWindow } from './lib/batch-import.mjs'
 import { openMemoryStore, resolveDbPath } from './lib/store.mjs'
 import { openJsonMemoryStore } from './lib/store-json.mjs'
 import { workspaceKeyOf, agentKeyOf } from './lib/workspace.mjs'
@@ -653,7 +654,36 @@ export class MemoryService extends MemoryProtocolCore {
    * @returns {Promise<{added: number, entries: MemoryEntry[]}>}。
    */
   async seed(inputs, write) {
-    const result = await super.seed(Array.isArray(inputs) ? inputs.map((input) => this.#sharedPolicy(input)) : inputs, write)
+    const normalized = Array.isArray(inputs) ? inputs.map((input) => this.#sharedPolicy(input)) : inputs
+    const windowOpt = /** @type {{ window?: BatchImportApprovalWindow }} */ (write)?.window
+    const batchWindow = windowOpt instanceof BatchImportApprovalWindow
+      ? windowOpt
+      : (Array.isArray(normalized) && normalized.length > 0
+          ? new BatchImportApprovalWindow({ reason: 'seed', confirmed: true, maxEntries: Math.max(normalized.length, 50) })
+          : null)
+    if (batchWindow !== null && Array.isArray(normalized)) {
+      if (batchWindow.rejected) {
+        throw new InvalidInputError(`dsh-memento: batch import approval window was rejected${batchWindow.rejectReason ? `: ${batchWindow.rejectReason}` : ''}`)
+      }
+      if (batchWindow.isExpired() || batchWindow.closed) {
+        throw new InvalidInputError('dsh-memento: batch import approval window is closed or expired')
+      }
+      if (normalized.length > batchWindow.remaining) {
+        throw new InvalidInputError(`dsh-memento: batch import count (${normalized.length}) exceeds approval window remaining (${batchWindow.remaining})`)
+      }
+      for (const item of normalized) {
+        batchWindow.enqueue(item)
+      }
+    }
+    const result = await super.seed(normalized, write)
+    if (batchWindow !== null) {
+      for (const entry of result.entries) {
+        batchWindow.consumeSlot(entry.id)
+      }
+      if (!(windowOpt instanceof BatchImportApprovalWindow)) {
+        batchWindow.close()
+      }
+    }
     this.#notifyChange({ action: 'seed', entries: result.entries, sessionId: sessionIdOf(write) })
     return result
   }
