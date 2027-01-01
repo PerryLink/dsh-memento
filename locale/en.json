@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Memento",
-    "description": "Remember across sessions — with every write behind an approval gate and an audit trail.",
-    "detail": "README-en.md"
+    "description": "Bounded local cross-session memory for DeepSeek Harness: SQLite audit trail, approval-gated writes with injection escalation, and KV-cache-safe frozen snapshots.",
+    "detail": "docs/MARKET-en.md"
   }
 }

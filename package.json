@@ -62,7 +62,10 @@
     "icon.svg",
     "locale/*.json",
     "docs/*.md",
-    "docs/assets/*"
+    "docs/assets/*.png",
+    "docs/assets/*.svg",
+    "docs/assets/*.webp",
+    "docs/assets/*.gif"
   ],
   "repository": {
     "type": "git",

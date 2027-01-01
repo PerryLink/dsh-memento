@@ -10,6 +10,24 @@
 
 </div>
 
+<p align="center">
+  <img src="docs/assets/dsh-memento-shot01-drawer-budgets.png" alt="dsh-memento चार-स्तरीय बजट बार और Memory ड्रॉअर का वास्तविक स्क्रीनशॉट" width="100%">
+  <br><sub>वास्तविक DSH Web UI: <code>/memory budgets</code> आउटपुट और Memory ड्रॉअर के चार-स्तरीय अक्षर बजट बार</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/dsh-memento-shot02-approval-escalation.png" alt="dsh-memento writePolicy: auto में अनिवार्य अनुमोदन रोक" width="100%">
+      <br><sub><code>writePolicy: auto</code> में भी संवेदनशील/इंजेक्शन पैटर्न पर अनिवार्य अनुमोदन (<code>[REDACTED:secret]</code>)</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/dsh-memento-shot03-curate-consolidate.png" alt="dsh-memento /memory curate और /memory consolidate बजट पुनःप्राप्ति" width="100%">
+      <br><sub><code>/memory curate</code> → <code>/memory consolidate</code> → <code>/memory budgets</code> डुप्लिकेट सफाई और बजट बचत</sub>
+    </td>
+  </tr>
+</table>
+
 <!-- automd:compat -->
 > संगतता: DSH `>=0.4.0-rc.1 <0.5.0-0` (`0.4.1-alpha.1` डिफ़ॉल्ट PTC मोड के अनुरूप: रीड-ओनली `memory_recall` पर `isConcurrencySafe` चिह्नित) · Node `^24.22.3 || >=26.13.1` · `Apache-2.0` · सामुदायिक प्लगइन, DeepSeek से संबद्ध नहीं
 <!-- /automd:compat -->

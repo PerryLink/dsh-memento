@@ -10,6 +10,24 @@ Current version `v0.7.1` · `DSH >=0.3.0-rc.4 <0.5.0-0` · `Node ^24.22.3 || >=2
 
 </div>
 
+<p align="center">
+  <img src="docs/assets/dsh-memento-shot01-drawer-budgets.png" alt="dsh-memento four-layer budget bars and Memory drawer real capture" width="100%">
+  <br><sub>Real DSH Web UI capture: <code>/memory budgets</code> output alongside the Memory drawer's four-layer character budget bars</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/dsh-memento-shot02-approval-escalation.png" alt="dsh-memento forced approval escalation under writePolicy auto" width="100%">
+      <br><sub>Forced approval gate under <code>writePolicy: auto</code> on secret/injection patterns (redacted as <code>[REDACTED:secret]</code>)</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/dsh-memento-shot03-curate-consolidate.png" alt="dsh-memento /memory curate and /memory consolidate workflow" width="100%">
+      <br><sub><code>/memory curate</code> → <code>/memory consolidate</code> → <code>/memory budgets</code> deduplication and budget recovery</sub>
+    </td>
+  </tr>
+</table>
+
 <!-- automd:compat -->
 > Compatibility: DSH `>=0.4.0-rc.1 <0.5.0-0` (aligned with `0.4.1-alpha.1` default PTC mode: read-only `memory_recall` marked `isConcurrencySafe`) · Node `^24.22.3 || >=26.13.1` · `Apache-2.0` · Community plugin, not affiliated with DeepSeek
 <!-- /automd:compat -->

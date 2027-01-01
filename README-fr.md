@@ -10,6 +10,24 @@ Version actuelle `v0.7.1` · `DSH >=0.3.0-rc.4 <0.5.0-0` · `Node ^24.22.3 || >=
 
 </div>
 
+<p align="center">
+  <img src="docs/assets/dsh-memento-shot01-drawer-budgets.png" alt="Capture réelle de dsh-memento avec barres de budget et tiroir Memory" width="100%">
+  <br><sub>Capture réelle de DSH Web UI : sortie <code>/memory budgets</code> et barres de budget à 4 couches du tiroir Memory</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/dsh-memento-shot02-approval-escalation.png" alt="Validation forcée sous writePolicy auto" width="100%">
+      <br><sub>Validation forcée sous <code>writePolicy: auto</code> sur secret/injection (masqué en <code>[REDACTED:secret]</code>)</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/dsh-memento-shot03-curate-consolidate.png" alt="Flux /memory curate et /memory consolidate" width="100%">
+      <br><sub><code>/memory curate</code> → <code>/memory consolidate</code> → <code>/memory budgets</code> consolidation et gain de budget</sub>
+    </td>
+  </tr>
+</table>
+
 <!-- automd:compat -->
 > Compatibilité : DSH `>=0.4.0-rc.1 <0.5.0-0` (aligné sur le mode PTC par défaut de `0.4.1-alpha.1` : `memory_recall` en lecture seule annoté `isConcurrencySafe`) · Node `^24.22.3 || >=26.13.1` · `Apache-2.0` · Plugin communautaire, non affilié à DeepSeek
 <!-- /automd:compat -->

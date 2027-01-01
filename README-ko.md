@@ -10,6 +10,24 @@
 
 </div>
 
+<p align="center">
+  <img src="docs/assets/dsh-memento-shot01-drawer-budgets.png" alt="dsh-memento 4계층 예산 막대와 Memory 서랍 실제 화면" width="100%">
+  <br><sub>실제 DSH Web UI: <code>/memory budgets</code> 출력과 Memory 서랍의 4계층 문자 예산 막대 동시 표시</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/dsh-memento-shot02-approval-escalation.png" alt="dsh-memento writePolicy: auto 환경의 강제 승인 차단" width="100%">
+      <br><sub><code>writePolicy: auto</code>에서도 비밀/인젝션 감지 시 강제 승인 요청(<code>[REDACTED:secret]</code> 마스킹)</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/dsh-memento-shot03-curate-consolidate.png" alt="dsh-memento /memory curate 및 /memory consolidate 예산 회수" width="100%">
+      <br><sub><code>/memory curate</code> → <code>/memory consolidate</code> → <code>/memory budgets</code> 중복 정리 및 예산 회수</sub>
+    </td>
+  </tr>
+</table>
+
 <!-- automd:compat -->
 > 호환성: DSH `>=0.4.0-rc.1 <0.5.0-0`(`0.4.1-alpha.1` 기본 PTC 모드 정렬: 읽기 전용 `memory_recall`에 `isConcurrencySafe` 표시) · Node `^24.22.3 || >=26.13.1` · `Apache-2.0` · 커뮤니티 플러그인(DeepSeek 공식과 무관)
 <!-- /automd:compat -->

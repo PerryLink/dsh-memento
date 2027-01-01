@@ -10,6 +10,24 @@
 
 </div>
 
+<p align="center">
+  <img src="docs/assets/dsh-memento-shot01-drawer-budgets.png" alt="dsh-memento 4層予算バーとMemoryドロワーの実機キャプチャ" width="100%">
+  <br><sub>実機 DSH Web UI：<code>/memory budgets</code> 出力と Memory ドロワーの 4 層文字予算バーを同時表示</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/dsh-memento-shot02-approval-escalation.png" alt="dsh-memento writePolicy: auto 下での強制承認エスカレーション" width="100%">
+      <br><sub><code>writePolicy: auto</code> でも機密・インジェクション検出時は強制承認（<code>[REDACTED:secret]</code> でマスク済）</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/dsh-memento-shot03-curate-consolidate.png" alt="dsh-memento /memory curate と /memory consolidate による予算回収" width="100%">
+      <br><sub><code>/memory curate</code> → <code>/memory consolidate</code> → <code>/memory budgets</code> による重複整理と予算解放</sub>
+    </td>
+  </tr>
+</table>
+
 <!-- automd:compat -->
 > 互換性: DSH `>=0.4.0-rc.1 <0.5.0-0`（`0.4.1-alpha.1` 標準 PTC モード対応：読み取り専用 `memory_recall` に `isConcurrencySafe` を付与） · Node `^24.22.3 || >=26.13.1` · `Apache-2.0` · コミュニティプラグイン（DeepSeek 公式とは無関係）
 <!-- /automd:compat -->

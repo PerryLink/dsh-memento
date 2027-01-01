@@ -10,6 +10,24 @@
 
 </div>
 
+<p align="center">
+  <img src="docs/assets/dsh-memento-shot01-drawer-budgets.png" alt="dsh-memento 四层预算进度条与记忆抽屉同屏实拍" width="100%">
+  <br><sub>真实 DSH Web UI 截屏：<code>/memory budgets</code> 输出与右侧 Memory 抽屉四层字符预算进度条同屏</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/dsh-memento-shot02-approval-escalation.png" alt="dsh-memento writePolicy: auto 下防泄密与防注入强制审批拦截" width="100%">
+      <br><sub><code>writePolicy: auto</code> 下命中敏感内容仍强制触发审批拦截（敏感值已脱敏为 <code>[REDACTED:secret]</code>）</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/dsh-memento-shot03-curate-consolidate.png" alt="dsh-memento /memory curate 诊断与 /memory consolidate 合并释放预算" width="100%">
+      <br><sub><code>/memory curate</code> → <code>/memory consolidate</code> → <code>/memory budgets</code> 冗余清理与预算释放闭环</sub>
+    </td>
+  </tr>
+</table>
+
 <!-- automd:compat -->
 > 兼容性：DSH `>=0.4.0-rc.1 <0.5.0-0`（已对齐 `0.4.1-alpha.1` PTC 默认模式：只读 `memory_recall` 标注 `isConcurrencySafe`） · Node `^24.22.3 || >=26.13.1` · `Apache-2.0` · 社区插件，与 DeepSeek 官方无关
 <!-- /automd:compat -->

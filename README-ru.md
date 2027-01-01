@@ -10,6 +10,24 @@
 
 </div>
 
+<p align="center">
+  <img src="docs/assets/dsh-memento-shot01-drawer-budgets.png" alt="Реальный скриншот dsh-memento с панелью Memory и шкалами бюджета" width="100%">
+  <br><sub>Реальный DSH Web UI: вывод <code>/memory budgets</code> и 4-уровневые шкалы бюджета в панели Memory</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/dsh-memento-shot02-approval-escalation.png" alt="Принудительное подтверждение при writePolicy auto" width="100%">
+      <br><sub>Принудительное подтверждение при <code>writePolicy: auto</code> на секретах/инъекциях (<code>[REDACTED:secret]</code>)</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/dsh-memento-shot03-curate-consolidate.png" alt="Поток /memory curate и /memory consolidate" width="100%">
+      <br><sub><code>/memory curate</code> → <code>/memory consolidate</code> → <code>/memory budgets</code> дедупликация и освобождение бюджета</sub>
+    </td>
+  </tr>
+</table>
+
 <!-- automd:compat -->
 > Совместимость: DSH `>=0.4.0-rc.1 <0.5.0-0` (согласовано с режимом PTC по умолчанию `0.4.1-alpha.1`: инструмент чтения `memory_recall` помечен `isConcurrencySafe`) · Node `^24.22.3 || >=26.13.1` · `Apache-2.0` · Плагин сообщества, не связан с DeepSeek
 <!-- /automd:compat -->

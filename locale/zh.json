@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "跨会话记忆",
-    "description": "面向 DeepSeek Harness 的类型安全 ctx.memory 能力接缝：本地 SQLite/JSON 提供方、memory 工具、冻结快照注入、写审批门与会话可重建审计。",
-    "detail": "README.md"
+    "description": "面向 DeepSeek Harness 的本地跨会话记忆：硬字符预算、写前审批与防注入升级、默认冻结快照保护 KV Cache，支持 SQLite 审计与多格式迁移。",
+    "detail": "docs/MARKET-zh.md"
   }
 }
