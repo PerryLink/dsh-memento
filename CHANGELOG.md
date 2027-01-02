@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.7.2] - 2027-01-02
+
+- Docs: standardize the 11-language READMEs, market docs, and documentation gate.
+- Release: patch version bump.
+
 ## [0.7.1] - 2026-12-31
 
 - Docs: standardize 11-language READMEs with version-sync lines and upgrade `scripts/verify-readmes.mjs` to 11 languages with JSDoc annotations for checkJs.
